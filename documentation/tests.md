@@ -5,7 +5,10 @@
 | Use Case | Rule | Expected Behavior (incl. Deny Case) | Evidence Source | Status |
 | :--- | :--- | :--- | :--- | :---: |
 | Cross-Engine Chaos Benchmark | DuckDB/Polars/Pandas graded on 5 pathologies | Non-zero silent corruptions documented; Year/Day swap explodes >=20 years | `tests/test_rung1_chaos.py::test_mutator_and_cross_engine_chaos_benchmark` | Existing |
+| Zero-Config CLI Benchmark | `silentdrift benchmark` works with no external `.bak` | Runs built-in ledger and writes valid JSON scorecard (`rc=0`) | `tests/test_rung1_chaos.py::test_cli_benchmark_zero_config_out_of_box` | Existing |
 | Schema-Agnostic Auto-Detection | Arbitrary employer CSV columns auto-detected | Stripe-like `txn_id`/`amount_usd`/`created_at` corruptions -> `TIER_3_HARD_REFUSAL` | `tests/test_firewall_roc.py::test_custom_employer_schema_auto_detected` | Existing |
+| ISO-8601 `'T'`/`'Z'` Timestamp Parsing | Flat weekday detection on ISO-8601 `T`/`Z` timestamps | `2025-01-01T14:30:00Z` flat Mon–Sun triggers `weekday_uniformity` (`TIER_2`) | `tests/test_firewall_roc.py::test_iso8601_t_timestamp_weekday_uniformity_detected` | Existing |
+| 4-Part US Address (`Apt`/`Suite`) Parsing | Multi-comma addresses parsed from right | `123 Main St, Apt 4, City, TX 78701` triggers `geo_entropy_birthday_paradox` | `tests/test_firewall_roc.py::test_multicomma_apt_address_geo_entropy_detected` | Existing |
 | Unit Calibration ROC & Tier-3 Recall | `>=95%` TPR at `<=2%` FPR on synthetic-realistic calibration | 10 realistic batches pass; 10 synthetic/corrupt batches hard-refused | `tests/test_firewall_roc.py::test_out_of_sample_roc_and_tier3_recall` | Existing |
 | Float32 Quantization Detection | Single precision defect -> Tier 2 | Emits `TIER_2_PROBABILISTIC` with `float32_quantization` triggered | `tests/test_firewall_roc.py::test_float32_quantization_triggers_tier2_probabilistic` | Existing |
 | Vectorized Streaming Throughput | `<2.0s` per 1M rows (`O(N)` Polars) | Strictly asserts extrapolated 1M-row runtime `<2.0s` (measured `0.92s/1M` on 185,950 rows) | `tests/test_firewall_roc.py::test_streaming_throughput_under_2s_per_1m_rows_extrapolated` | Existing |
