@@ -183,6 +183,23 @@ def test_custom_employer_schema_auto_detected() -> None:
     assert {"year_day_swap", "ddmmyy_key_wipe", "float32_quantization"}.issubset(triggered)
 
 
+def test_iso8601_t_timestamp_weekday_uniformity_detected() -> None:
+    """Ensure ISO-8601 'T'/'Z' timestamps (Stripe/Postgres/JSON) are parsed by weekday_uniformity."""
+    fw = SilentDriftFirewall()
+    base = [datetime.date(2025, 1, 1) + datetime.timedelta(days=d) for d in range(364)]
+    df = pl.DataFrame(
+        {
+            "payment_id": [f"pay_{i}" for i in range(1400)],
+            "amount": ["49.99"] * 1400,
+            "created_at": [f"{base[i % 364].isoformat()}T14:30:00Z" for i in range(1400)],
+        }
+    )
+    receipt = fw.evaluate_dataframe(df, dataset_name="iso_t_flat_dow")
+    dow_finding = next(f for f in receipt.findings if f.detector == "weekday_uniformity")
+    assert dow_finding.triggered is True
+    assert receipt.adjudication_tier == TIER_2_PROBABILISTIC
+
+
 def test_mlflow_gate_and_pipeline_adapters(tmp_path: Path) -> None:
     clean_df = _make_realistic_retail_batch(seed=5, n=1000)
     bad_df = _make_synthetic_or_corrupt_batch("ddmmyy_key_wipe", seed=6, n=1000)

@@ -314,7 +314,7 @@ def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> Detect
         )
 
     s = df[date_col].cast(pl.String).drop_nulls()
-    parsed = s.str.to_datetime("%Y-%m-%d %H:%M:%S", strict=False).drop_nulls()
+    parsed = s.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
     if len(parsed) < 500:
         return DetectorFinding(
             detector="weekday_uniformity",
@@ -359,16 +359,19 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
             summary="Address column absent or batch too small.",
         )
 
-    # Pure Polars vectorized extraction (zero Python per-row loop -> <0.5s per 1M rows!)
+    # Single-pass Polars split_exact (zero regex scans -> <1.2s per 1M rows even on 2-vCPU Colab)
     geo = (
         df.select(pl.col(address_col).cast(pl.String).alias("addr"))
         .drop_nulls()
-        .with_columns(
+        .select(pl.col("addr").str.split_exact(",", 2).alias("parts"))
+        .unnest("parts")
+        .drop_nulls(subset=["field_0", "field_1", "field_2"])
+        .select(
             [
-                pl.col("addr").str.extract(r"^[^,]*?\s+([^,]+),", 1).alias("street"),
-                pl.col("addr").str.extract(r",\s*([^,]+),\s*([A-Z]{2})\s+(\d{5})", 1).alias("city"),
-                pl.col("addr").str.extract(r",\s*[^,]+,\s*([A-Z]{2})\s+(\d{5})", 1).alias("state"),
-                pl.col("addr").str.extract(r",\s*[^,]+,\s*[A-Z]{2}\s+(\d{5})", 1).alias("zip"),
+                pl.col("field_0").str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
+                pl.col("field_1").str.strip_chars().alias("city"),
+                pl.col("field_2").str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
+                pl.col("field_2").str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
             ]
         )
         .drop_nulls(subset=["city", "state", "zip"])

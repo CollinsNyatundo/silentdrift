@@ -46,17 +46,33 @@ flowchart LR
 
 ## Quickstart
 
+### Install from PyPI
+```bash
+pip install silentdrift
+```
+
+### CLI Usage (Works on Any Fintech / Retail CSV Schema)
+```bash
+# Validate any CSV (auto-detects ID, amount/price, date, and address columns)
+silentdrift validate path/to/payouts.csv --fail-on-refusal
+
+# Or pass explicit column overrides
+silentdrift validate payouts.csv --id-col txn_id --price-col amount_usd --date-col created_at
+
+# Mint a scoped high-entropy API key (stored SHA-256 hashed in SQLite)
+silentdrift create-key --scopes validate:write,receipts:read,benchmark:read
+
+# Launch the hardened FastAPI pre-ingestion firewall sidecar
+silentdrift serve --host 127.0.0.1 --port 8000
+```
+
+### Local Development & Tests
 ```bash
 git clone https://github.com/CollinsNyatundo/silentdrift.git
 cd silentdrift
 uv venv .venv
 uv pip install -e ".[dev,mlflow]"
-
-# Run the full test suite (Chaos Benchmark, Out-of-Sample ROC, 75-Vuln Security Tests)
 pytest -v
-
-# Validate any CSV through the O(N) firewall CLI
-silentdrift validate path/to/batch.csv --fail-on-refusal
 ```
 
 ### Python / MLflow Pre-Training Gate

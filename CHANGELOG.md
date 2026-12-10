@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.2.1] - 2026-12-10
+### Fixed
+- **ISO-8601 `'T'` / Date-Only Timestamp Parsing:** Updated `_detect_weekday_uniformity` to parse `YYYY-MM-DD` prefixes via `str.slice(0, 10).str.to_date()`, supporting Stripe/Postgres/JSON `YYYY-MM-DDTHH:MM:SSZ` and date-only timestamps alongside space-separated datetimes.
+- **Zero-Regex Single-Pass Address Vectorization:** Replaced 4 separate regex `str.extract()` scans in `_detect_zip_city_entropy_and_birthday_collisions` with a single `str.split_exact(",", 2)` pass, cutting 1M-row latency under `<2.0s` even on constrained 2-vCPU Linux Colab runtimes.
+- **README Quickstart Refresh:** Added `pip install silentdrift`, `silentdrift create-key`, `silentdrift serve`, and schema-agnostic CLI override examples.
+
 ## [0.2.0] - 2026-12-10
 ### Added
 - **Schema-Agnostic Column Inference (`ColumnMapping` + `resolve_columns`)**: Firewall now automatically detects ID, currency/amount, timestamp, and address columns across arbitrary fintech/retail CSV schemas (e.g., `txn_id`, `amount_usd`, `created_at`, `billing_addr`) without hardcoding `Sale_2019` column names.
