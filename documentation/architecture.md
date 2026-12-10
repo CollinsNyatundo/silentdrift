@@ -2,9 +2,9 @@
 
 ## Product Overview & Key Assumptions
 **SilentDrift** is an open-source Pre-Ingestion Financial & ML Data-Integrity Firewall and Cross-Engine Silent-Corruption Chaos Benchmark (`Python 3.11+`, `FastAPI`, `Polars`, `DuckDB`, `Pandas`, `React/Vite`).
-- **Core Assumption:** Query engines silently accept corrupted exports; therefore every CSV/DataFrame batch is parsed strictly as strings (`infer_schema=False`) and evaluated by `O(N)` structural & statistical detectors before warehouse load or MLflow training.
+- **Core Assumption:** Query engines silently accept corrupted exports; therefore every CSV/DataFrame batch is parsed strictly as strings (`infer_schema=False`) and evaluated by vectorized `O(N)` schema-agnostic structural & statistical detectors (auto-resolving arbitrary ID, currency, ISO-8601 date, 3/4-part address, and normalized `city`/`state`/`zip` columns) before warehouse load or MLflow training.
 - **No transactional email** — no `emails.md`.
-- **No scheduled background cron jobs in v0.1.0** — no `cron.md`.
+- **No scheduled background cron jobs** — no `cron.md`.
 - **No embedded LLM agents or tool-calling workflows** — no `automation.md`.
 - **Static leaderboard UI only (no dynamic SSR bot routes)** — no `seo.md`.
 
