@@ -200,6 +200,22 @@ def test_iso8601_t_timestamp_weekday_uniformity_detected() -> None:
     assert receipt.adjudication_tier == TIER_2_PROBABILISTIC
 
 
+def test_multicomma_apt_address_geo_entropy_detected() -> None:
+    """Verify 4-part US addresses with Apt/Suite still trigger geo_entropy_birthday_paradox."""
+    fw = SilentDriftFirewall()
+    df = pl.DataFrame(
+        {
+            "order_id": [str(i) for i in range(600)],
+            "price": ["29.99"] * 600,
+            "order_date": [f"2025-05-{(i % 28) + 1:02d} 12:00:00" for i in range(600)],
+            "address": [f"{i + 1} Main St, Apt {i % 10}, City_{i % 6}, TX 78701" for i in range(600)],
+        }
+    )
+    receipt = fw.evaluate_dataframe(df, dataset_name="apt_addresses")
+    geo_f = next(f for f in receipt.findings if f.detector == "geo_entropy_birthday_paradox")
+    assert geo_f.triggered is True
+
+
 def test_mlflow_gate_and_pipeline_adapters(tmp_path: Path) -> None:
     clean_df = _make_realistic_retail_batch(seed=5, n=1000)
     bad_df = _make_synthetic_or_corrupt_batch("ddmmyy_key_wipe", seed=6, n=1000)

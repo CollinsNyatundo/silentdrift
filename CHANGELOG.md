@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.2.2] - 2026-12-10
+### Fixed
+- **4-Part US Address Support (`Apt`/`Suite`):** Updated `_detect_zip_city_entropy_and_birthday_collisions` to index comma-separated address segments from the right (`list.get(-1)` = `STATE ZIP`, `list.get(-2)` = `City`, `list.get(0)` = `Street`), handling both 3-part and 4-part US addresses in O(N) Polars.
+- **Zero-Config `silentdrift benchmark`:** Added a built-in deterministic 25,000-row financial ledger fallback in `silentdrift.cli` so `pip install silentdrift && silentdrift benchmark` executes out-of-the-box without external files.
+- **Shipping-Artifacts Sync:** Documented `POST /v1/validate/json` and the `250,000`-row ceiling in `documentation/flows.md` and `documentation/permissions.md`, and updated `README.md`.
+
 ## [0.2.1] - 2026-12-10
 ### Fixed
 - **ISO-8601 `'T'` / Date-Only Timestamp Parsing:** Updated `_detect_weekday_uniformity` to parse `YYYY-MM-DD` prefixes via `str.slice(0, 10).str.to_date()`, supporting Stripe/Postgres/JSON `YYYY-MM-DDTHH:MM:SSZ` and date-only timestamps alongside space-separated datetimes.

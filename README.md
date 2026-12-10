@@ -53,6 +53,9 @@ pip install silentdrift
 
 ### CLI Usage (Works on Any Fintech / Retail CSV Schema)
 ```bash
+# Run the live DuckDB vs Polars vs Pandas Chaos Benchmark out-of-the-box (zero external files needed)
+silentdrift benchmark
+
 # Validate any CSV (auto-detects ID, amount/price, date, and address columns)
 silentdrift validate path/to/payouts.csv --fail-on-refusal
 

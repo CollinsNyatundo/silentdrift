@@ -9,7 +9,8 @@
 | Resource | Operation | Required Scope | Ownership / Isolation Rule | Enforcement Location |
 | :--- | :--- | :--- | :--- | :--- |
 | `/v1/health` | `GET` | Public (none) | Returns liveness & version only | `src/silentdrift/api/app.py` |
-| `/v1/validate` | `POST` | `validate:write` | Stamped with caller's `key_prefix` | `require_scope("validate:write")` |
+| `/v1/validate` | `POST` | `validate:write` | Stamped with caller's `key_prefix`; `<=10MB` & `<=250k` rows | `require_scope("validate:write")` |
+| `/v1/validate/json` | `POST` | `validate:write` | Stamped with caller's `key_prefix`; `extra="forbid"` & `<=250k` rows | `require_scope("validate:write")` |
 | `/v1/receipts/{id}` | `GET` | `receipts:read` | `receipt.actor_key_prefix == caller.key_prefix` (or `admin:read`) | `AuditStore.get_receipt_for_caller` |
 | `/v1/benchmark/latest` | `GET` | `benchmark:read` | Shared read-only scorecard | `require_scope("benchmark:read")` |
 | `audit_receipts` table | `UPDATE` / `DELETE` | **Disallowed** | Append-only by design (no API route exists) | `src/silentdrift/storage.py` |

@@ -64,3 +64,13 @@ def test_mutator_and_cross_engine_chaos_benchmark(tmp_path: Path) -> None:
     for r in p1_rows:
         assert r["outcome"] == "SILENT_CORRUPTION"
         assert r["distinct_years"] >= 20
+
+
+def test_cli_benchmark_zero_config_out_of_box(tmp_path: Path) -> None:
+    """Verify `silentdrift benchmark` runs zero-config without any external .bak or parquet."""
+    from silentdrift.cli import main
+
+    out_sc = tmp_path / "sc.json"
+    rc = main(["benchmark", "--mutated-dir", str(tmp_path / "mut"), "--out-scorecard", str(out_sc), "--rows", "1000"])
+    assert rc == 0
+    assert out_sc.exists()

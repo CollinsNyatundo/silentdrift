@@ -359,19 +359,18 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
             summary="Address column absent or batch too small.",
         )
 
-    # Single-pass Polars split_exact (zero regex scans -> <1.2s per 1M rows even on 2-vCPU Colab)
+    # Right-indexed Polars split handles both 3-part and 4-part (Apt/Suite) US addresses in O(N)
     geo = (
         df.select(pl.col(address_col).cast(pl.String).alias("addr"))
         .drop_nulls()
-        .select(pl.col("addr").str.split_exact(",", 2).alias("parts"))
-        .unnest("parts")
-        .drop_nulls(subset=["field_0", "field_1", "field_2"])
+        .select(pl.col("addr").str.split(",").alias("parts"))
+        .filter(pl.col("parts").list.len() >= 3)
         .select(
             [
-                pl.col("field_0").str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
-                pl.col("field_1").str.strip_chars().alias("city"),
-                pl.col("field_2").str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
-                pl.col("field_2").str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
+                pl.col("parts").list.get(0).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
+                pl.col("parts").list.get(-2).str.strip_chars().alias("city"),
+                pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
+                pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
             ]
         )
         .drop_nulls(subset=["city", "state", "zip"])

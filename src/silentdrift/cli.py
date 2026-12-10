@@ -18,6 +18,40 @@ from silentdrift.mutator import generate_chaos_suite
 from silentdrift.storage import AuditStore
 
 
+def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
+    """Deterministic zero-config financial ledger so `silentdrift benchmark` works out-of-the-box."""
+    cities = [
+        ("San Francisco", "CA", "94016"),
+        ("Los Angeles", "CA", "90001"),
+        ("New York City", "NY", "10001"),
+        ("Boston", "MA", "02215"),
+        ("Atlanta", "GA", "30301"),
+        ("Dallas", "TX", "75001"),
+    ]
+    skus = [
+        ("Macbook Pro Laptop", "1700.00"),
+        ("ThinkPad Laptop", "999.99"),
+        ("iPhone", "700.00"),
+        ("USB-C Charging Cable", "11.95"),
+        ("AAA Batteries (4-pack)", "2.99"),
+    ]
+    records = []
+    for i in range(rows):
+        c, st, z = cities[i % len(cities)]
+        prod, price = skus[i % len(skus)]
+        records.append(
+            {
+                "Order_ID": 150502 + i,
+                "Product": prod,
+                "Quantity_Ordered": 1 + (i % 3),
+                "Price_Each": price,
+                "Order_Date": f"2019-{(i % 12) + 1:02d}-{(i % 28) + 1:02d} {(i % 24):02d}:15:00",
+                "Purchase_Address": f"{100 + (i % 900)} {(i % 48) + 1}th St, {c}, {st} {z}",
+            }
+        )
+    return pl.DataFrame(records)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="silentdrift",
@@ -32,10 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ext.add_argument("--out-report", type=Path, default=Path("benchmarks/bak_forensic_report.json"))
 
     p_bench = sub.add_parser("benchmark", help="Run DuckDB vs Polars vs Pandas Silent-Corruption Chaos Benchmark")
-    p_bench.add_argument("--golden", type=Path, default=Path("data/golden_sales_2019.parquet"))
+    p_bench.add_argument("--golden", type=Path, default=None, help="Optional golden Parquet path; uses built-in 25k ledger if omitted")
     p_bench.add_argument("--mutated-dir", type=Path, default=Path("data/mutated"))
     p_bench.add_argument("--out-scorecard", type=Path, default=Path("benchmarks/latest_scorecard.json"))
-    p_bench.add_argument("--rows", type=int, default=185950)
+    p_bench.add_argument("--rows", type=int, default=25000)
 
     p_val = sub.add_parser("validate", help="Evaluate any CSV file through the O(N) Data-Forensics Firewall")
     p_val.add_argument("csv_path", type=Path)
@@ -64,7 +98,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "benchmark":
-        df = pl.read_parquet(args.golden)
+        if args.golden is not None and args.golden.exists():
+            df = pl.read_parquet(args.golden)
+        else:
+            df = _build_builtin_golden(rows=args.rows)
         mutated = generate_chaos_suite(df, args.mutated_dir, sample_rows=args.rows, seed=42)
         sc = run_chaos_benchmark(mutated, out_scorecard_json=args.out_scorecard)
         print(json.dumps(sc["engine_summary"], indent=2))

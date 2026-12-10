@@ -12,9 +12,14 @@ Only load-bearing flows touching permissions, data integrity, or audit side effe
 | 1 | `security_headers_and_query_guard` | Client → API | Reject credentials in URL query params | `400 Bad Request` | None |
 | 2 | `get_caller` | Client → API | SHA-256 `hmac.compare_digest` on `X-API-Key` + sliding-window rate limit | `401 Unauthorized` / `429 Too Many Requests` | Increments rate-limit window |
 | 3 | `require_scope("validate:write")` | API | Caller scopes contain `validate:write` | `403 Forbidden` | None |
-| 4 | `validate_batch` | API | `dataset_name` regex, `<=10MB`, UTF-8 / zero NUL bytes | `422` / `413` / `400` | None |
-| 5 | `SilentDriftFirewall.evaluate_csv_bytes` | API → Worker Thread | Strict `infer_schema=False` parse + 6 `O(N)` detectors | `400` on malformed CSV | In-memory only (zero disk writes) |
+| 4 | `validate_batch` | API | `dataset_name` regex, `<=10MB`, `<=250,000` rows, UTF-8 / zero NUL bytes | `422` / `413` / `400` | None |
+| 5 | `SilentDriftFirewall.evaluate_dataframe` | API → Worker Thread | Strict `infer_schema=False` parse + 6 `O(N)` detectors | `400` on malformed CSV | In-memory only (zero disk writes) |
 | 6 | `AuditStore.save_receipt` | API → SQLite | Parameterized `INSERT` into `audit_receipts` | `500` generic + `correlation_id` | Appends immutable SHA-256 receipt |
+
+## Flow 1b: Pre-Ingestion JSON Batch Validation (`POST /v1/validate/json`)
+- **Actor:** Pipeline client holding `validate:write`.
+- **Authz & Validation:** Same `X-API-Key` + rate-limit + `validate:write` gate as Flow 1; validates request body against `JsonBatchValidateRequest` (`ConfigDict(extra="forbid")` rejecting mass-assignment fields with `422`) and enforces `MAX_SYNC_ROWS = 250,000` (`413`).
+- **Side Effect:** Appends immutable SHA-256 receipt to `audit_receipts`.
 
 ## Flow 2: Audit Receipt Retrieval (`GET /v1/receipts/{receipt_id}`)
 - **Actor:** API caller holding `receipts:read`.
