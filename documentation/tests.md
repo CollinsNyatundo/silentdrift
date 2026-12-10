@@ -24,6 +24,12 @@
 | URL Secrets, CORS & Headers (#31–33, #49, #53) | No query keys; strict headers/CORS | `?api_key=` returns `400`; CSP/XFO/nosniff set; untrusted Origin blocked | `tests/test_security_hardening.py::test_api_key_in_query_rejected_and_security_headers_present` | Existing |
 | Log Redaction & Generic 500 Errors (#50, #51) | Redact secrets; hide stack traces | `sd_*` stripped from logs; unhandled 500 returns `correlation_id` only | `tests/test_security_hardening.py::test_log_redaction_strips_api_keys`, `test_generic_error_hides_stack_trace` | Existing |
 | Rate Limiting (Vuln #45) | Sliding-window cap per caller | Burst above limit returns `429` with `Retry-After` | `tests/test_security_hardening.py::test_rate_limiting_enforces_429` | Existing |
+| Formal PK Recovery (v0.3.0) | `0.00%` Tier-1 false-link rate + page-swap Tier-3 refusal | Recovers NULL `Order_ID`s deterministically; page swap triggers `TIER_3_HARD_REFUSAL` | `tests/test_v04_ecosystem.py::test_pk_recovery_zero_false_links_and_page_swap_refusal` | Existing |
+| Compressed `.bak` Stream (v0.3.0) | Decompress gzip/zlib MTF streams | Round-trip decompression preserves raw `TAPE` + 8KB pages | `tests/test_v04_ecosystem.py::test_compressed_mtf_stream_decompression` | Existing |
+| Warehouse Chaos Targets (v0.3.0) | SQLite3 live + Postgres/Snowflake/ClickHouse/BigQuery contracts | SQLite3 accepts 5/5 silently; Postgres skips cleanly without DSN | `tests/test_v04_ecosystem.py::test_warehouse_targets_sqlite_live_and_contracts` | Existing |
+| Prometheus `/metrics` & OTel (v0.4.0) | Scoped `metrics:read` exposition | `401` unauth, `403` wrong scope, `200` with `silentdrift_validations_total` | `tests/test_v04_ecosystem.py::test_prometheus_metrics_endpoint_and_scope_enforcement` | Existing |
+| Community Pathology Registry (v0.4.0) | Declarative JSON financial & healthcare rules | Detects `negative_monetary_amount`, `future_dated_settlement`, `duplicate_idempotency_key` | `tests/test_v04_ecosystem.py::test_community_pathology_registry_financial_and_healthcare_rules` | Existing |
+| GitHub Action `ci-gate` (v0.4.0) | PR gate writes outputs & step summary | Exits `2` on Tier-3 and populates `GITHUB_OUTPUT` + `GITHUB_STEP_SUMMARY` | `tests/test_v04_ecosystem.py::test_github_action_ci_gate_outputs_and_step_summary` | Existing |
 
 ## Proposed Tests (External / Live)
 - **External Public Dataset ROC Harness** (`guarded live` — `scripts/run_public_roc.py` against user-downloaded UCI Online Retail / Olist / NYC Taxi CSVs in `data/public_real/`).

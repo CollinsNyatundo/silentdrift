@@ -4,10 +4,10 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v0.2.3`)** stops silent corruption *before* warehouse ingestion or ML training, binding every batch decision to an immutable SHA-256 receipt under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v0.4.0`)** stops silent corruption *before* warehouse ingestion or ML training, binding every batch decision to an immutable SHA-256 receipt under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%200.2.3-38BDF8)](https://pypi.org/project/silentdrift/0.2.3/)
-[![Tests](https://img.shields.io/badge/pytest-23%2F23%20passing-10B981)](documentation/tests.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%200.4.0-38BDF8)](https://pypi.org/project/silentdrift/0.4.0/)
+[![Tests](https://img.shields.io/badge/pytest-29%2F29%20passing-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-MIT-94A3B8)](LICENSE)
 
 ---
@@ -62,7 +62,7 @@ flowchart LR
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/0.2.3/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/0.4.0/)
 
 ### CLI Usage (Works on Any Fintech / Retail CSV Schema)
 ```bash
@@ -81,8 +81,17 @@ silentdrift validate payouts.csv --id-col txn_id --price-col amount_usd --date-c
 # Mint a scoped high-entropy API key (stored SHA-256 hashed in SQLite)
 silentdrift create-key --scopes validate:write,receipts:read,benchmark:read
 
-# Launch the hardened FastAPI pre-ingestion firewall sidecar
+# Launch the hardened FastAPI pre-ingestion firewall sidecar (includes scoped Prometheus /metrics)
 silentdrift serve --host 127.0.0.1 --port 8000
+
+# Recover DDMMYY-corrupted monotonic primary keys with 3-tier evidential proof
+silentdrift recover-keys path/to/corrupted_keys.csv
+
+# Inspect or export the 8-signature Community Pathology Registry
+silentdrift registry
+
+# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v0.4.0`)
+silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
 
 ### Local Development & Tests

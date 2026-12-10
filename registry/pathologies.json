@@ -1,0 +1,78 @@
+{
+  "registry_version": "0.4.0",
+  "count": 8,
+  "signatures": [
+    {
+      "id": "FIN-001",
+      "domain": "fintech",
+      "name": "year_day_swap",
+      "severity": "CRITICAL",
+      "rule_type": "builtin",
+      "description": "MM/DD/YY timestamps misparsed into 15..31 distinct years with day collapsed onto <=2 values (31x partition explosion).",
+      "threshold": 0.9
+    },
+    {
+      "id": "FIN-002",
+      "domain": "fintech",
+      "name": "ddmmyy_key_wipe",
+      "severity": "CRITICAL",
+      "rule_type": "builtin",
+      "description": "Integer primary keys coerced to DATE type, wiping >5% to NULL and mangling remaining keys into DDMMYY date strings.",
+      "threshold": 0.05
+    },
+    {
+      "id": "FIN-003",
+      "domain": "fintech",
+      "name": "float32_quantization",
+      "severity": "HIGH",
+      "rule_type": "builtin",
+      "description": "IEEE-754 float32 quantization noise on monetary columns causing sub-cent reconciliation drift.",
+      "threshold": 0.05
+    },
+    {
+      "id": "FIN-004",
+      "domain": "fintech",
+      "name": "negative_monetary_amount",
+      "severity": "HIGH",
+      "rule_type": "negative_amount",
+      "description": "Unexpected negative monetary values in positive-only sales/payout/claims columns (sign-flip or unflagged refund bug).",
+      "threshold": 0.0
+    },
+    {
+      "id": "FIN-005",
+      "domain": "fintech",
+      "name": "future_dated_settlement",
+      "severity": "HIGH",
+      "rule_type": "future_date",
+      "description": "Settlement or claim timestamps dated >1 year in the future (timezone/clock or year-typo corruption).",
+      "threshold": 0.0
+    },
+    {
+      "id": "HLT-001",
+      "domain": "healthcare",
+      "name": "duplicate_idempotency_key",
+      "severity": "CRITICAL",
+      "rule_type": "duplicate_key",
+      "description": "Duplicate claim/encounter/payment idempotency keys exceeding threshold (non-idempotent batch retry / double billing).",
+      "threshold": 0.01
+    },
+    {
+      "id": "ETL-001",
+      "domain": "general",
+      "name": "inline_headers_and_nulls",
+      "severity": "CRITICAL",
+      "rule_type": "builtin",
+      "description": "Embedded CSV header rows or all-NULL blank lines left inside data files.",
+      "threshold": 0.0
+    },
+    {
+      "id": "ML-001",
+      "domain": "ecommerce",
+      "name": "geo_entropy_birthday_paradox",
+      "severity": "HIGH",
+      "rule_type": "builtin",
+      "description": "Synthetic Faker/generator geo fingerprint (H(ZIP|City) ~ 0 across >=5 cities + Birthday-Paradox address collisions).",
+      "threshold": 0.1
+    }
+  ]
+}

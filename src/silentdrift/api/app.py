@@ -16,11 +16,12 @@ import polars as pl
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict
 
 from silentdrift import __version__
 from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
+from silentdrift.observability import SilentDriftMetrics
 from silentdrift.storage import AuditStore, AuthenticatedCaller
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
@@ -126,10 +127,12 @@ def create_app(
 
     store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
     limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
+    metrics = SilentDriftMetrics()
     scorecard_file = Path(scorecard_path or os.getenv("SILENTDRIFT_SCORECARD_PATH", "benchmarks/latest_scorecard.json"))
 
     app.state.audit_store = store
     app.state.rate_limiter = limiter
+    app.state.metrics = metrics
 
     # Strict CORS allowlist (Vuln #31)
     raw_origins = os.getenv("SILENTDRIFT_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
@@ -258,6 +261,7 @@ def create_app(
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
         receipt = await run_in_threadpool(fw.evaluate_dataframe, df, dataset_name, raw, False)
         await run_in_threadpool(store.save_receipt, receipt)
+        metrics.record(receipt)
 
         dto = ValidationReceiptDTO(
             receipt_id=receipt.receipt_id,
@@ -294,6 +298,7 @@ def create_app(
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
         receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, None, False)
         await run_in_threadpool(store.save_receipt, receipt)
+        metrics.record(receipt)
         dto = ValidationReceiptDTO(
             receipt_id=receipt.receipt_id,
             created_at_utc=receipt.created_at_utc,
@@ -328,6 +333,16 @@ def create_app(
         if not scorecard_file.exists():
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No benchmark scorecard found.")
         return json.loads(scorecard_file.read_text(encoding="utf-8"))
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    async def prometheus_metrics(
+        caller: AuthenticatedCaller = Depends(require_scope("metrics:read")),
+    ) -> PlainTextResponse:
+        _ = caller
+        return PlainTextResponse(
+            content=metrics.render_prometheus_text(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
 
     return app
 

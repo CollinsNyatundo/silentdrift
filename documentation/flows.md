@@ -30,3 +30,8 @@ Only load-bearing flows touching permissions, data integrity, or audit side effe
 ## Flow 3: MLflow Pre-Training Gate (`validate_mlflow_training_data`)
 - **Actor:** ML training script inside an active MLflow run.
 - **Guard:** Evaluates DataFrame in-process, logs `silentdrift_authenticity_score` + `silentdrift.receipt_sha256` tags, and raises `BatchQuarantinedError` on `TIER_3_HARD_REFUSAL` before training executes.
+
+## Flow 4: Prometheus Metrics Scrape (`GET /metrics`)
+- **Actor:** Observability scraper holding `metrics:read`.
+- **Authz Check:** `require_scope("metrics:read")` (unauthenticated → `401`, missing scope → `403`).
+- **Side Effect:** Read-only Prometheus text exposition (`silentdrift_validations_total`, `silentdrift_quarantines_total`, `silentdrift_detector_hits_total`).

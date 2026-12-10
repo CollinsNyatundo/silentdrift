@@ -8,6 +8,9 @@
 | `SILENTDRIFT_DB_PATH` | `AuditStore` (`app.py`) | Server | Env var (default `data/silentdrift_audit.db`) | N/A | Contains hashed API keys & audit receipts; keep off web root |
 | `SILENTDRIFT_SCORECARD_PATH` | FastAPI app (`app.py`) | Server | Env var (default `benchmarks/latest_scorecard.json`) | N/A | Read-only benchmark artifact |
 | `SILENTDRIFT_CORS_ORIGINS` | CORSMiddleware (`app.py`) | Server | Env var (comma-separated allowlist) | N/A | Wildcard `*` explicitly stripped at startup |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `observability.py` | Server | Env var (optional OTLP collector URL) | N/A | When set, initializes OpenTelemetry SDK spans |
+| `SILENTDRIFT_PG_DSN` | `warehouse_targets.py` | Server | Env var (optional PostgreSQL DSN) | Rotate DB password per policy | Used only for guarded live PostgreSQL COPY target |
+| `GITHUB_OUTPUT` / `GITHUB_STEP_SUMMARY` | `cli.py` (`ci-gate`) | CI Runner | GitHub Actions runtime env vars | N/A | Writes non-secret tier/score/hash outputs in CI |
 | `X-API-Key` (runtime header) | API Clients → Sidecar | Client → Server | Issued once via `AuditStore.create_api_key`, stored hashed | Revoke via `revoke_api_key()` & reissue | Compromised key allows scoped calls until revoked |
 
 ## Client-Side Secret Confirmation

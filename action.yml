@@ -1,0 +1,54 @@
+name: "SilentDrift Data-Integrity Gate"
+description: "Run SilentDrift O(N) financial & ML data-forensics firewall on CSV datasets in GitHub Actions PRs."
+author: "Collins Nyatundo Nyagaka"
+
+inputs:
+  path:
+    description: "Path to CSV dataset to validate"
+    required: true
+  dataset-name:
+    description: "Logical dataset name for the audit receipt"
+    required: false
+    default: "ci-dataset"
+  fail-on-refusal:
+    description: "Fail the CI job if adjudicated as TIER_3_HARD_REFUSAL"
+    required: false
+    default: "true"
+  registry:
+    description: "Optional path to a Community Pathology Registry JSON file"
+    required: false
+    default: ""
+
+outputs:
+  tier:
+    description: "Adjudication tier (TIER_1_DETERMINISTIC | TIER_2_PROBABILISTIC | TIER_3_HARD_REFUSAL)"
+    value: ${{ steps.gate.outputs.tier }}
+  authenticity_score:
+    description: "Composite authenticity score (0.0 to 1.0)"
+    value: ${{ steps.gate.outputs.authenticity_score }}
+  receipt_sha256:
+    description: "Tamper-evident SHA-256 receipt hash"
+    value: ${{ steps.gate.outputs.receipt_sha256 }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+    - name: Install SilentDrift
+      shell: bash
+      run: pip install --quiet silentdrift>=0.4.0
+    - name: Run SilentDrift CI Gate
+      id: gate
+      shell: bash
+      run: |
+        ARGS=("ci-gate" "${{ inputs.path }}" "--name" "${{ inputs.dataset-name }}")
+        if [ "${{ inputs.fail-on-refusal }}" = "true" ]; then
+          ARGS+=("--fail-on-refusal")
+        fi
+        if [ -n "${{ inputs.registry }}" ]; then
+          ARGS+=("--registry" "${{ inputs.registry }}")
+        fi
+        silentdrift "${ARGS[@]}"

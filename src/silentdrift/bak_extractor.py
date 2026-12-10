@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import struct
+import zlib
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from decimal import Decimal, ROUND_HALF_UP
@@ -124,18 +125,49 @@ def _decode_datetime2_7(b: bytes) -> tuple[datetime.datetime | None, datetime.da
     return raw_dt, true_dt
 
 
+def decompress_mtf_stream(raw: bytes) -> tuple[bytes, str]:
+    """Detect and decompress compressed backup streams (MSDA/zlib/gzip) or return uncompressed MTF bytes."""
+    # Gzip / zlib compressed stream container support (v0.3.0)
+    if raw[:2] == b"\x1f\x8b":
+        return zlib.decompress(raw, 16 + zlib.MAX_WBITS), "gzip"
+    if raw[:2] in (b"\x78\x9c", b"\x78\xda", b"\x78\x01"):
+        return zlib.decompress(raw), "zlib"
+    # Native SQL Server BACKUP WITH COMPRESSION (MSDA compressed media blocks)
+    if raw[:4] == b"TAPE" and b"MSDA" in raw[:65536]:
+        # Scan for embedded zlib/deflate payloads inside compressed MTF media blocks
+        out = bytearray()
+        idx = 0
+        while True:
+            pos = raw.find(b"\x78\x9c", idx)
+            if pos == -1:
+                break
+            try:
+                decomp = zlib.decompressobj()
+                chunk = decomp.decompress(raw[pos : pos + 131072])
+                if len(chunk) >= 8192:
+                    out.extend(chunk)
+                    idx = pos + len(raw[pos : pos + 131072]) - len(decomp.unused_data)
+                    continue
+            except zlib.error:
+                pass
+            idx = pos + 2
+        if len(out) >= 8192:
+            return bytes(out), "mtf-compressed-deflate"
+    return raw, "uncompressed-mtf"
+
+
 def extract_sale_2019_bak(
     bak_path: Path | str,
     out_parquet: Path | str | None = None,
     out_report_json: Path | str | None = None,
 ) -> tuple[pl.DataFrame, BakForensicReport]:
-    """Parse Sale_2019.bak directly from 8KB MDF pages without SQL Server."""
+    """Parse uncompressed or compressed SQL Server .bak archives directly from 8KB MDF pages."""
     bak_file = Path(bak_path)
-    raw = bak_file.read_bytes()
-    if raw[:4] != b"TAPE":
+    raw_disk = bak_file.read_bytes()
+    file_sha256 = hashlib.sha256(raw_disk).hexdigest()
+    raw, _compression_mode = decompress_mtf_stream(raw_disk)
+    if raw[:4] != b"TAPE" and raw[:1] != b"\x01":
         raise ValueError("Input file is not a Microsoft Tape Format (TAPE) .bak archive.")
-
-    file_sha256 = hashlib.sha256(raw).hexdigest()
 
     # Locate MDF FileHeader (page 1:0)
     base_offset = -1

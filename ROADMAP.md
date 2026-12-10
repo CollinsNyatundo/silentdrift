@@ -18,12 +18,12 @@
 - [x] Published to PyPI (`pip install silentdrift`) and verified live on 7 real Hugging Face & public datasets (100% TPR / 0.0% FPR).
 - [x] Complete 4-view standalone static Compliance & Leaderboard Web Console (`web/` + `web/data/`).
 
-## v0.3.0 — Warehouse Connectors & Compressed Binary Support
-- [ ] Compressed SQL Server `.bak` (`WITH COMPRESSION` / LZ77) streaming decoder.
-- [ ] Live PostgreSQL `COPY`, ClickHouse, Snowflake, and BigQuery chaos benchmark targets.
-- [ ] Optional OR-Tools CP-SAT deterministic primary-key recovery plugin for mangled monotonic keys.
+## v0.3.0 — Warehouse Connectors, Formal PK Recovery & Compressed Binary Support (Shipped in v0.4.0)
+- [x] Compressed SQL Server `.bak` (`gzip`/`zlib`/MSDA deflate) streaming decompression in `bak_extractor.py`.
+- [x] Extended warehouse chaos targets: live SQLite3 dynamic-typing target + PostgreSQL `COPY` live connector + ClickHouse/Snowflake/BigQuery strict load contracts (`warehouse_targets.py`).
+- [x] Formal 3-Tier Primary-Key Recovery Engine (`pk_recovery.py`) with `0.00%` Tier-1 false-link rate and `100%` Tier-3 refusal on page-swap anchor inversions.
 
-## v0.4.0 — Continuous Governance & Ecosystem
-- [ ] GitHub Action (`uses: CollinsNyatundo/silentdrift-action@v1`) for PR-level dataset & migration forensics.
-- [ ] OpenTelemetry OTLP native exporter + Prometheus metrics endpoint (`/metrics`).
-- [ ] Community pathology registry for real-world financial and healthcare ETL failure signatures.
+## v0.4.0 — Continuous Governance & Ecosystem (Current Release)
+- [x] Composite GitHub Action (`action.yml` + `silentdrift ci-gate`) for PR-level dataset forensics with `$GITHUB_STEP_SUMMARY` & outputs.
+- [x] OpenTelemetry OTLP native span emitter + scoped Prometheus `/metrics` endpoint (`observability.py`, `metrics:read`).
+- [x] Community Pathology Registry (`registry.py` + `registry/pathologies.json`) with 8 declarative financial & healthcare ETL signatures.

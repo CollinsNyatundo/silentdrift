@@ -2,6 +2,15 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.4.0] - 2026-12-10
+### Added (v0.3.0 + v0.4.0 Milestones Complete)
+- **Formal 3-Tier Primary-Key Recovery Engine (`silentdrift.pk_recovery` & `silentdrift recover-keys`)**: Recovers `DDMMYY`-corrupted/NULL monotonic keys using surviving anchor bijections and `(Order_Date, Address)` basket ties with `0.00%` Tier-1 false-link rate and `100%` Tier-3 Hard-Refusal on page-swap inversions.
+- **Compressed `.bak` Stream Decompression (`decompress_mtf_stream`)**: Supports `gzip`, `zlib`, and MSDA deflate-compressed SQL Server backup streams alongside uncompressed MTF.
+- **Extended Warehouse Chaos Targets (`silentdrift.warehouse_targets`)**: Live SQLite3 dynamic-typing target (`5/5` silent corruptions), guarded live PostgreSQL `COPY` runner (`SILENTDRIFT_PG_DSN`), and strict DDL/load contracts for ClickHouse, Snowflake, and BigQuery.
+- **Composite GitHub Action (`action.yml` & `silentdrift ci-gate`)**: Drop-in PR forensics gate emitting `$GITHUB_OUTPUT` (`tier`, `authenticity_score`, `receipt_sha256`) and `$GITHUB_STEP_SUMMARY`.
+- **OpenTelemetry OTLP Telemetry & Scoped Prometheus `/metrics` (`silentdrift.observability`)**: Native OTel spans + Prometheus counters (`silentdrift_validations_total`, `silentdrift_quarantines_total`, `silentdrift_detector_hits_total`) protected by `metrics:read`.
+- **Community Pathology Registry (`silentdrift.registry`, `registry/pathologies.json`, `silentdrift registry`)**: 8 declarative financial & healthcare ETL signatures including `negative_monetary_amount`, `future_dated_settlement`, and `duplicate_idempotency_key`.
+
 ## [0.2.3] - 2026-12-10
 ### Fixed
 - **Banking / Card Schema Resolution:** Added `amt`, `fare`, `balance`, `charge`, `fee` to `price_col` hints and `trans_num`, `txn_num`, `invoice_no`, `ref_num` to `id_col` hints, while excluding `cc_num`, `lat`, `long`, `zip`, `unix_time`, and `unnamed` from numeric regex fallback so float32 drift on `amt` is never missed.
