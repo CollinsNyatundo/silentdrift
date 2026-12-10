@@ -69,6 +69,9 @@ Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrif
 # Run the live DuckDB vs Polars vs Pandas Chaos Benchmark out-of-the-box (zero external files needed)
 silentdrift benchmark
 
+# Extract a Decimal-exact golden ledger directly from an uncompressed SQL Server .bak (zero SQL Server needed)
+silentdrift extract path/to/Sale_2019.bak
+
 # Validate any CSV (auto-detects ID, amount/price, date, and address columns)
 silentdrift validate path/to/payouts.csv --fail-on-refusal
 
