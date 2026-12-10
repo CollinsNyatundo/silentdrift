@@ -149,15 +149,38 @@ def test_float32_quantization_triggers_tier2_probabilistic() -> None:
 
 
 def test_streaming_throughput_under_2s_per_1m_rows_extrapolated() -> None:
-    """Verify O(N) firewall throughput meets <2.0s per 1M rows target on 50k rows (<100ms structural/numeric or <0.5s full)."""
+    """Verify vectorized Polars O(N) firewall strictly beats <2.0s per 1M rows SLA."""
     fw = SilentDriftFirewall()
     df = _make_realistic_retail_batch(seed=99, n=25000)
     t0 = time.perf_counter()
     receipt = fw.evaluate_dataframe(df, dataset_name="perf_25k")
     elapsed = time.perf_counter() - t0
+    extrap_1m = elapsed * (1_000_000 / len(df))
     assert receipt.row_count == 25000
-    # 25k rows in well under 0.5s
-    assert elapsed < 1.0, f"Firewall too slow on 25k rows: {elapsed:.3f}s"
+    assert extrap_1m < 2.0, f"Firewall exceeded <2.0s/1M SLA: {extrap_1m:.2f}s/1M"
+
+
+def test_custom_employer_schema_auto_detected() -> None:
+    """Verify arbitrary non-Sale_2019 schemas (Stripe/fintech columns) are auto-detected, not skipped."""
+    fw = SilentDriftFirewall()
+    custom_df = pl.DataFrame(
+        {
+            "txn_id": [None] * 90 + ["2002-05-15"] * 10,
+            "amount_usd": ["999.989990234375"] * 100,
+            "created_at": [f"{2001 + (i % 30):04d}-01-19 12:00:00" for i in range(100)],
+            "billing_addr": ["123 Main St, Austin, TX 73301"] * 100,
+        }
+    )
+    receipt = fw.evaluate_dataframe(custom_df, dataset_name="employer_stripe_csv")
+    assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL
+    assert receipt.resolved_columns == {
+        "id_col": "txn_id",
+        "price_col": "amount_usd",
+        "date_col": "created_at",
+        "address_col": "billing_addr",
+    }
+    triggered = {f.detector for f in receipt.findings if f.triggered}
+    assert {"year_day_swap", "ddmmyy_key_wipe", "float32_quantization"}.issubset(triggered)
 
 
 def test_mlflow_gate_and_pipeline_adapters(tmp_path: Path) -> None:

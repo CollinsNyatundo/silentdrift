@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SilentDrift — Cross-Engine Silent-Corruption Leaderboard</title>
+  <title>SilentDrift v0.2.0 — Cross-Engine Silent-Corruption Leaderboard & Forensic Console</title>
   <style>
     :root {
       --bg: #0A0D12; --surface: #11161F; --border: #1E2736;
@@ -12,17 +12,22 @@
     }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    .container { max-width: 1200px; margin: 0 auto; padding: 32px 20px 64px; }
-    header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 28px; flex-wrap: wrap; gap: 16px; }
+    .container { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
     h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.02em; }
     .subtitle { color: var(--muted); margin: 6px 0 0; font-size: 0.95rem; }
     .badge { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
+    .tab-btn { background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 0.88rem; font-weight: 600; }
+    .tab-btn.active { color: var(--text); border-color: var(--accent); background: rgba(56,189,248,0.12); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
     .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
     .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-    .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .kpi-val { font-family: ui-monospace, monospace; font-size: 1.6rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .kpi-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-family: ui-monospace, monospace; font-size: 1.55rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
     .kpi-sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
-    h2 { font-size: 1.15rem; margin: 28px 0 12px; letter-spacing: -0.01em; }
+    h2 { font-size: 1.15rem; margin: 20px 0 12px; letter-spacing: -0.01em; }
     table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
     th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
     th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; background: #0E131B; }
@@ -32,6 +37,8 @@
     .pill-pass { background: rgba(16,185,129,0.16); color: var(--pass); border: 1px solid rgba(16,185,129,0.35); }
     .pill-warn { background: rgba(245,158,11,0.16); color: var(--warn); border: 1px solid rgba(245,158,11,0.35); }
     .meta { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+    pre { background: #0D1117; border: 1px solid var(--border); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 0.8rem; color: #E2E8F0; }
+    .autopsy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
     footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
     a { color: var(--accent); text-decoration: none; }
   </style>
@@ -40,33 +47,56 @@
   <div class="container">
     <header>
       <div>
-        <h1>SilentDrift — Silent-Corruption Leaderboard</h1>
-        <p class="subtitle">Empirical cross-engine chaos audit grounded in 185,950 financial records from Sale_2019.bak</p>
+        <h1>SilentDrift — Data-Forensics &amp; Silent-Corruption Console</h1>
+        <p class="subtitle">Pre-ingestion financial &amp; ML data-integrity firewall · Cross-engine chaos leaderboard · Zero-SQL binary forensics</p>
       </div>
-      <span class="badge" id="status-badge">v0.1.0 · Static Verified Scorecard</span>
+      <span class="badge" id="status-badge">v0.2.0 · Standalone Static Mode</span>
     </header>
 
     <section class="kpis" id="kpi-strip"></section>
 
-    <h2>Cross-Engine Chaos Matrix (DuckDB vs. Polars vs. Pandas)</h2>
-    <div style="overflow-x:auto;">
-      <table id="matrix-table">
-        <thead>
-          <tr>
-            <th>Pathology</th>
-            <th>DuckDB</th>
-            <th>Polars</th>
-            <th>Pandas</th>
-            <th>SilentDrift Firewall</th>
-          </tr>
-        </thead>
-        <tbody id="matrix-body"></tbody>
-      </table>
-    </div>
+    <nav class="tabs" role="tablist" aria-label="Dashboard views">
+      <button class="tab-btn active" data-tab="matrix" role="tab" aria-selected="true">1. Cross-Engine Chaos Matrix</button>
+      <button class="tab-btn" data-tab="autopsy" role="tab" aria-selected="false">2. Sale_2019.bak Forensic Autopsy</button>
+      <button class="tab-btn" data-tab="receipts" role="tab" aria-selected="false">3. Evidential Receipt Inspector</button>
+    </nav>
+
+    <section id="tab-matrix" class="tab-panel active">
+      <h2>DuckDB vs. Polars vs. Pandas (185,950-Row Empirical Chaos Suite)</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Pathology</th>
+              <th>DuckDB</th>
+              <th>Polars</th>
+              <th>Pandas</th>
+              <th>SilentDrift Firewall</th>
+            </tr>
+          </thead>
+          <tbody id="matrix-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-autopsy" class="tab-panel">
+      <h2>Zero-SQL Binary Autopsy — Sale_2019.bak (Raw 8 KB MDF Pages)</h2>
+      <div class="autopsy-grid" id="autopsy-grid"></div>
+    </section>
+
+    <section id="tab-receipts" class="tab-panel">
+      <h2>3-Tier Evidential Adjudication Receipt Inspector (SHA-256 Tamper-Evident)</h2>
+      <div class="tabs" style="margin-bottom:14px;">
+        <button class="tab-btn active" data-tier="TIER_1_DETERMINISTIC">Tier 1: Deterministic</button>
+        <button class="tab-btn" data-tier="TIER_2_PROBABILISTIC">Tier 2: Probabilistic</button>
+        <button class="tab-btn" data-tier="TIER_3_HARD_REFUSAL">Tier 3: Hard-Refusal</button>
+      </div>
+      <pre id="receipt-json" class="mono">Loading receipt...</pre>
+    </section>
 
     <footer>
-      <span>SilentDrift v0.1.0 · MIT License · Zero-dependency static build</span>
-      <span>Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a> · <a href="https://github.com/CollinsNyatundo" target="_blank" rel="noopener noreferrer">GitHub</a></span>
+      <span>SilentDrift v0.2.0 · MIT License · pip install silentdrift</span>
+      <span>Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a> · <a href="https://github.com/CollinsNyatundo/silentdrift" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://pypi.org/project/silentdrift/" target="_blank" rel="noopener noreferrer">PyPI</a></span>
     </footer>
   </div>
 
@@ -86,17 +116,31 @@
       return el;
     }
 
-    async function render() {
-      const resp = await fetch("../benchmarks/latest_scorecard.json");
-      const sc = await resp.json();
+    // Tab switching
+    document.querySelectorAll("[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tab]").forEach(b => { b.classList.remove("active"); b.setAttribute("aria-selected", "false"); });
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        btn.setAttribute("aria-selected", "true");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+      });
+    });
 
+    async function render() {
+      const [sc, bak, receipts] = await Promise.all([
+        fetch("./data/latest_scorecard.json").then(r => r.json()),
+        fetch("./data/bak_forensic_report.json").then(r => r.json()),
+        fetch("./data/sample_receipts.json").then(r => r.json())
+      ]);
+
+      // 1. KPI Strip
       const kpis = [
         { label: "Audited Records", val: sc.ground_truth.clean_rows.toLocaleString(), sub: "Exact Decimal: $" + sc.ground_truth.exact_decimal_revenue_usd },
         { label: "DuckDB Silent Failure", val: Math.round(sc.engine_summary.DuckDB.silent_failure_rate * 100) + "%", sub: sc.engine_summary.DuckDB.silent_corruptions + "/5 pathologies accepted silently" },
         { label: "Polars Silent Failure", val: Math.round(sc.engine_summary.Polars.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Polars.loud_refusals + "/5 caught loudly (inline headers)" },
         { label: "Pandas Silent Failure", val: Math.round(sc.engine_summary.Pandas.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Pandas.silent_corruptions + "/5 pathologies accepted silently" }
       ];
-
       const strip = document.getElementById("kpi-strip");
       kpis.forEach(k => {
         const card = createEl("div", "card");
@@ -106,11 +150,11 @@
         strip.appendChild(card);
       });
 
+      // 2. Chaos Matrix
       const tbody = document.getElementById("matrix-body");
       Object.keys(PATHOLOGY_LABELS).forEach(pkey => {
         const tr = createEl("tr");
         tr.appendChild(createEl("td", "", PATHOLOGY_LABELS[pkey].name));
-
         ["DuckDB", "Polars", "Pandas"].forEach(eng => {
           const cell = sc.matrix.find(r => r.engine === eng && r.pathology === pkey);
           const td = createEl("td");
@@ -124,15 +168,46 @@
           }
           tr.appendChild(td);
         });
-
         const fwTd = createEl("td");
         fwTd.appendChild(createEl("span", "pill " + PATHOLOGY_LABELS[pkey].fwClass, PATHOLOGY_LABELS[pkey].fw));
         tr.appendChild(fwTd);
         tbody.appendChild(tr);
       });
+
+      // 3. Forensic Autopsy Panel
+      const autopsyItems = [
+        { k: "Archive Format", v: bak.source_file + " (" + (bak.file_size_bytes / 1048576).toFixed(2) + " MB)", s: bak.total_8kb_pages.toLocaleString() + " raw 8 KB MDF pages · " + bak.tables_audited + " heap tables" },
+        { k: "Year/Day Swapped Dates", v: bak.year_day_swapped_dates.toLocaleString(), s: "MM/DD/YY misparsed into years 2001..2031 (31x partition fanout)" },
+        { k: "Feb Key Destruction", v: bak.feb_null_order_ids.toLocaleString() + " NULL", s: "+ " + bak.feb_mangled_date_order_ids.toLocaleString() + " Order_IDs mangled into DDMMYY dates" },
+        { k: "Float32 Monetary Drift", v: "$" + bak.float32_drift_usd, s: "Exact $" + bak.exact_decimal_revenue_usd + " vs raw float $" + bak.raw_float_revenue_usd },
+        { k: "Uncleaned Junk Rows", v: (bak.all_null_rows + bak.embedded_header_rows).toLocaleString(), s: bak.all_null_rows + " all-NULL rows + " + bak.embedded_header_rows + " embedded CSV headers" },
+        { k: "Synthetic Geo Fingerprint", v: bak.distinct_zip_codes + " ZIPs / " + bak.distinct_street_names + " Streets", s: (bak.repeat_address_rate * 100).toFixed(2) + "% repeat addresses via Birthday Paradox" }
+      ];
+      const agrid = document.getElementById("autopsy-grid");
+      autopsyItems.forEach(item => {
+        const c = createEl("div", "card");
+        c.appendChild(createEl("div", "kpi-label", item.k));
+        c.appendChild(createEl("div", "kpi-val", item.v));
+        c.appendChild(createEl("div", "kpi-sub", item.s));
+        agrid.appendChild(c);
+      });
+
+      // 4. Evidential Receipt Inspector
+      const rPre = document.getElementById("receipt-json");
+      const showTier = tier => {
+        rPre.textContent = JSON.stringify(receipts[tier], null, 2);
+      };
+      showTier("TIER_1_DETERMINISTIC");
+      document.querySelectorAll("[data-tier]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-tier]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          showTier(btn.dataset.tier);
+        });
+      });
     }
-    render().catch(err => {
-      document.getElementById("status-badge").textContent = "Serve via HTTP to load ../benchmarks/latest_scorecard.json";
+    render().catch(() => {
+      document.getElementById("status-badge").textContent = "Serve web/ via HTTP to load ./data/*.json";
     });
   </script>
 </body>

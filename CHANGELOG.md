@@ -2,6 +2,18 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.2.0] - 2026-12-10
+### Added
+- **Schema-Agnostic Column Inference (`ColumnMapping` + `resolve_columns`)**: Firewall now automatically detects ID, currency/amount, timestamp, and address columns across arbitrary fintech/retail CSV schemas (e.g., `txn_id`, `amount_usd`, `created_at`, `billing_addr`) without hardcoding `Sale_2019` column names.
+- **CLI Sidecar & Key Management**: Added `silentdrift create-key` (mints scoped high-entropy API keys stored hashed) and `silentdrift serve` (launches the hardened FastAPI sidecar), plus explicit `--id-col`/`--price-col`/`--date-col`/`--address-col` overrides on `silentdrift validate`.
+- **250,000-Row Sync API Ceiling (Vuln #46)** and strict JSON validation endpoint (`POST /v1/validate/json` with `extra="forbid"`).
+- **Complete 4-View Standalone Web Console (`web/`)**: Added Sale_2019.bak Forensic Autopsy Panel, Interactive 3-Tier Evidential Receipt Inspector, and self-contained `web/data/*.json` bundle for zero-config static deployment.
+- **External Public-Dataset ROC Script (`scripts/run_public_roc.py`)** and 4 new negative security tests (`test_row_ceiling_250k_enforced_413`, `test_mass_assignment_and_scope_escalation_rejected`, `test_log_redaction_strips_api_keys`, `test_generic_error_hides_stack_trace`).
+
+### Changed
+- **2.5× Faster Vectorized Polars Firewall**: Replaced pure-Python address parsing loop with vectorized Polars string/group expressions, cutting 185,950-row runtime from `0.431s` (`2.32s/1M`) to `0.171s` (`0.92s/1M`), beating the `<2.0s/1M rows` SLA by >2×.
+- Resolved all `setuptools` SPDX license and Starlette HTTP status deprecation warnings (`HTTP_422_UNPROCESSABLE_CONTENT`, `HTTP_413_CONTENT_TOO_LARGE`).
+
 ## [0.1.0] - 2026-12-10
 ### Added
 - **Zero-SQL Binary `.bak` Extractor (`silentdrift.bak_extractor`)**: Parses uncompressed SQL Server MTF (`TAPE`) + 8 KB MDF pages directly without SQL Server, verified on `Sale_2019.bak` (185,950 valid rows, exact Decimal revenue `$34,492,035.97` vs. float32 `$34,492,035.80`).

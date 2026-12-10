@@ -8,12 +8,14 @@ import sys
 from pathlib import Path
 
 import polars as pl
+import uvicorn
 
 from silentdrift import __version__
 from silentdrift.bak_extractor import extract_sale_2019_bak
 from silentdrift.chaos_benchmark import run_chaos_benchmark
-from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
+from silentdrift.firewall import TIER_3_HARD_REFUSAL, ColumnMapping, SilentDriftFirewall
 from silentdrift.mutator import generate_chaos_suite
+from silentdrift.storage import AuditStore
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,10 +37,22 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--out-scorecard", type=Path, default=Path("benchmarks/latest_scorecard.json"))
     p_bench.add_argument("--rows", type=int, default=185950)
 
-    p_val = sub.add_parser("validate", help="Evaluate a CSV file through the O(N) Data-Forensics Firewall")
+    p_val = sub.add_parser("validate", help="Evaluate any CSV file through the O(N) Data-Forensics Firewall")
     p_val.add_argument("csv_path", type=Path)
     p_val.add_argument("--name", type=str, default=None)
+    p_val.add_argument("--id-col", type=str, default=None)
+    p_val.add_argument("--price-col", type=str, default=None)
+    p_val.add_argument("--date-col", type=str, default=None)
+    p_val.add_argument("--address-col", type=str, default=None)
     p_val.add_argument("--fail-on-refusal", action="store_true")
+
+    p_key = sub.add_parser("create-key", help="Mint a scoped high-entropy API key (stored hashed in SQLite)")
+    p_key.add_argument("--db", type=Path, default=Path("data/silentdrift_audit.db"))
+    p_key.add_argument("--scopes", type=str, default="validate:write,receipts:read,benchmark:read")
+
+    p_srv = sub.add_parser("serve", help="Run the hardened FastAPI pre-ingestion firewall sidecar")
+    p_srv.add_argument("--host", type=str, default="127.0.0.1")
+    p_srv.add_argument("--port", type=int, default=8000)
 
     args = parser.parse_args(argv)
 
@@ -58,11 +72,38 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "validate":
         raw = args.csv_path.read_bytes()
-        fw = SilentDriftFirewall(actor_key_prefix="cli-local")
+        mapping = ColumnMapping(
+            id_col=args.id_col,
+            price_col=args.price_col,
+            date_col=args.date_col,
+            address_col=args.address_col,
+        )
+        fw = SilentDriftFirewall(actor_key_prefix="cli-local", column_mapping=mapping)
         receipt = fw.evaluate_csv_bytes(raw, dataset_name=args.name or args.csv_path.stem)
         print(json.dumps(receipt.to_dict(), indent=2))
         if args.fail_on_refusal and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return 2
+        return 0
+
+    if args.cmd == "create-key":
+        store = AuditStore(args.db)
+        scopes = [s.strip() for s in args.scopes.split(",") if s.strip()]
+        raw_key, prefix = store.create_api_key(scopes)
+        print(
+            json.dumps(
+                {
+                    "api_key": raw_key,
+                    "key_prefix": prefix,
+                    "scopes": scopes,
+                    "warning": "Store this key securely now; only its SHA-256 hash is persisted.",
+                },
+                indent=2,
+            )
+        )
+        return 0
+
+    if args.cmd == "serve":
+        uvicorn.run("silentdrift.api.app:app", host=args.host, port=args.port, reload=False)
         return 0
 
     return 1

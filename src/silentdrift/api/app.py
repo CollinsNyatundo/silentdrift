@@ -12,17 +12,19 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from silentdrift import __version__
 from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
 from silentdrift.storage import AuditStore, AuthenticatedCaller
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
+MAX_SYNC_ROWS = 250_000              # 250k row hard ceiling per sync API call (Vuln #46)
 DATASET_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
 
 logger = logging.getLogger("silentdrift.api")
@@ -69,6 +71,15 @@ class ValidationReceiptDTO(BaseModel):
     receipt_sha256: str
 
 
+class JsonBatchValidateRequest(BaseModel):
+    """Strict DTO rejecting mass-assignment or client-supplied role/scope/tier fields (Vuln #04, #41)."""
+
+    model_config = ConfigDict(extra="forbid")
+    dataset_name: str
+    records: list[dict[str, Any]]
+    strict_http: bool = False
+
+
 class HealthDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: str
@@ -100,6 +111,7 @@ def create_app(
     scorecard_path: Path | str | None = None,
     rate_limit_max: int = 60,
     rate_limit_window_s: int = 60,
+    max_sync_rows: int = MAX_SYNC_ROWS,
 ) -> FastAPI:
     env = os.getenv("SILENTDRIFT_ENV", "development").lower()
     is_prod = env == "production"
@@ -132,7 +144,6 @@ def create_app(
 
     @app.middleware("http")
     async def security_headers_and_query_guard(request: Request, call_next: Any) -> Any:
-        # Reject API keys passed in URL query strings (Vuln #49)
         lower_q = {k.lower() for k in request.query_params.keys()}
         if lower_q & {"api_key", "x-api-key", "apikey", "token"}:
             return JSONResponse(
@@ -141,7 +152,6 @@ def create_app(
             )
 
         response = await call_next(request)
-        # Centralized security headers (Vulns #32, #33, #53)
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
         )
@@ -153,7 +163,6 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        # Never leak stack traces or internal paths (Vuln #51)
         correlation_id = str(uuid.uuid4())
         logger.error("unhandled_error correlation_id=%s path=%s err=%s", correlation_id, request.url.path, type(exc).__name__)
         return JSONResponse(
@@ -203,14 +212,14 @@ def create_app(
     ) -> JSONResponse | ValidationReceiptDTO:
         if not DATASET_NAME_RE.match(dataset_name):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Invalid dataset_name; allowed pattern ^[a-zA-Z0-9._-]{1,128}$.",
             )
 
         raw = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(raw) > MAX_UPLOAD_BYTES:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Uploaded CSV exceeds 10 MB limit.",
             )
         if not raw or b"\x00" in raw[:4096]:
@@ -226,16 +235,30 @@ def create_app(
                 detail="Uploaded file is not valid UTF-8 CSV.",
             ) from exc
 
-        fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
         try:
-            receipt = await run_in_threadpool(fw.evaluate_csv_bytes, raw, dataset_name, False)
+            df = await run_in_threadpool(
+                pl.read_csv,
+                raw,
+                infer_schema=False,
+                ignore_errors=False,
+                null_values=["", "NULL", "null", "NaN"],
+            )
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Malformed CSV payload.",
             ) from exc
 
+        if len(df) > max_sync_rows:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Row count {len(df)} exceeds sync API ceiling of {max_sync_rows:,d} rows.",
+            )
+
+        fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
+        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, dataset_name, raw, False)
         await run_in_threadpool(store.save_receipt, receipt)
+
         dto = ValidationReceiptDTO(
             receipt_id=receipt.receipt_id,
             created_at_utc=receipt.created_at_utc,
@@ -249,7 +272,42 @@ def create_app(
             receipt_sha256=receipt.receipt_sha256,
         )
         if strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
-            return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=dto.model_dump())
+            return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())
+        return dto
+
+    @app.post("/v1/validate/json", response_model=ValidationReceiptDTO)
+    async def validate_json_batch(
+        payload: JsonBatchValidateRequest,
+        caller: AuthenticatedCaller = Depends(require_scope("validate:write")),
+    ) -> JSONResponse | ValidationReceiptDTO:
+        if not DATASET_NAME_RE.match(payload.dataset_name):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid dataset_name; allowed pattern ^[a-zA-Z0-9._-]{1,128}$.",
+            )
+        if len(payload.records) > max_sync_rows:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail=f"Row count {len(payload.records)} exceeds sync API ceiling of {max_sync_rows:,d} rows.",
+            )
+        df = pl.DataFrame(payload.records) if payload.records else pl.DataFrame()
+        fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
+        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, None, False)
+        await run_in_threadpool(store.save_receipt, receipt)
+        dto = ValidationReceiptDTO(
+            receipt_id=receipt.receipt_id,
+            created_at_utc=receipt.created_at_utc,
+            actor_key_prefix=receipt.actor_key_prefix,
+            dataset_name=receipt.dataset_name,
+            input_sha256=receipt.input_sha256,
+            row_count=receipt.row_count,
+            adjudication_tier=receipt.adjudication_tier,
+            authenticity_score=receipt.authenticity_score,
+            findings=[FindingDTO(**f.__dict__) for f in receipt.findings],
+            receipt_sha256=receipt.receipt_sha256,
+        )
+        if payload.strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
+            return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())
         return dto
 
     @app.get("/v1/receipts/{receipt_id}", response_model=ValidationReceiptDTO)
