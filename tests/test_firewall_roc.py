@@ -173,12 +173,10 @@ def test_custom_employer_schema_auto_detected() -> None:
     )
     receipt = fw.evaluate_dataframe(custom_df, dataset_name="employer_stripe_csv")
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL
-    assert receipt.resolved_columns == {
-        "id_col": "txn_id",
-        "price_col": "amount_usd",
-        "date_col": "created_at",
-        "address_col": "billing_addr",
-    }
+    assert receipt.resolved_columns["id_col"] == "txn_id"
+    assert receipt.resolved_columns["price_col"] == "amount_usd"
+    assert receipt.resolved_columns["date_col"] == "created_at"
+    assert receipt.resolved_columns["address_col"] == "billing_addr"
     triggered = {f.detector for f in receipt.findings if f.triggered}
     assert {"year_day_swap", "ddmmyy_key_wipe", "float32_quantization"}.issubset(triggered)
 
@@ -214,6 +212,32 @@ def test_multicomma_apt_address_geo_entropy_detected() -> None:
     receipt = fw.evaluate_dataframe(df, dataset_name="apt_addresses")
     geo_f = next(f for f in receipt.findings if f.detector == "geo_entropy_birthday_paradox")
     assert geo_f.triggered is True
+
+
+def test_fintech_cc_fraud_schema_amt_trans_num_and_normalized_geo() -> None:
+    """Verify banking/card schemas (amt, trans_num, cc_num, separate city/state/zip/street) resolve accurately."""
+    fw = SilentDriftFirewall()
+    df = pl.DataFrame(
+        {
+            "Unnamed: 0": [str(i) for i in range(600)],
+            "trans_date_trans_time": [f"2025-05-{(i % 28) + 1:02d} 12:00:00" for i in range(600)],
+            "cc_num": ["2703186189652095.0"] * 600,
+            "amt": [repr(float(np.float32(999.99))) for _ in range(600)],
+            "trans_num": [f"tx_{i:06d}" for i in range(600)],
+            "street": [f"{i + 1} {(i % 20) + 1}th St" for i in range(600)],
+            "city": [f"City_{i % 6}" for i in range(600)],
+            "state": ["TX"] * 600,
+            "zip": ["78701"] * 600,
+        }
+    )
+    receipt = fw.evaluate_dataframe(df, dataset_name="hf_cc_fraud_schema")
+    assert receipt.resolved_columns["id_col"] == "trans_num"
+    assert receipt.resolved_columns["price_col"] == "amt"
+    assert receipt.resolved_columns["date_col"] == "trans_date_trans_time"
+    assert receipt.resolved_columns["city_col"] == "city"
+    assert receipt.resolved_columns["zip_col"] == "zip"
+    triggered = {f.detector for f in receipt.findings if f.triggered}
+    assert {"float32_quantization", "geo_entropy_birthday_paradox"}.issubset(triggered)
 
 
 def test_mlflow_gate_and_pipeline_adapters(tmp_path: Path) -> None:

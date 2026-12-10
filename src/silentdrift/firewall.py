@@ -40,6 +40,10 @@ class ColumnMapping:
     price_col: str | None = None
     date_col: str | None = None
     address_col: str | None = None
+    city_col: str | None = None
+    state_col: str | None = None
+    zip_col: str | None = None
+    street_col: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,20 +90,31 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
     lower_map = {c.lower(): c for c in cols}
     sample = df.head(200)
 
-    def _pick(explicit: str | None, name_hints: tuple[str, ...], value_regex: str | None = None) -> str | None:
+    def _pick(
+        explicit: str | None,
+        name_hints: tuple[str, ...],
+        value_regex: str | None = None,
+        exclude_substrings: tuple[str, ...] = (),
+    ) -> str | None:
         if explicit and explicit in cols:
             return explicit
-        # 1. Exact or substring semantic name match
+        # 1. Exact semantic name match first
         for hint in name_hints:
             if hint in lower_map:
                 return lower_map[hint]
+        # 2. Substring semantic match (respecting exclusions)
         for c in cols:
             cl = c.lower()
+            if exclude_substrings and any(ex in cl for ex in exclude_substrings):
+                continue
             if any(hint in cl for hint in name_hints):
                 return c
-        # 2. Content-pattern fallback on 200-row sample
+        # 3. Content-pattern fallback on 200-row sample (respecting exclusions)
         if value_regex and len(sample) > 0:
             for c in cols:
+                cl = c.lower()
+                if exclude_substrings and any(ex in cl for ex in exclude_substrings):
+                    continue
                 s = sample[c].cast(pl.String).drop_nulls()
                 if len(s) > 0:
                     match_rate = float(s.str.contains(value_regex).mean() or 0.0)
@@ -108,23 +123,42 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
         return None
 
     m = mapping or ColumnMapping()
-    id_col = _pick(m.id_col, ("order_id", "transaction_id", "txn_id", "invoice_id", "payment_id", "_id", "id"))
+    id_col = _pick(
+        m.id_col,
+        ("order_id", "transaction_id", "txn_id", "trans_num", "txn_num", "invoice_id", "invoice_no", "payment_id", "ref_num", "reference", "_id", "id"),
+        exclude_substrings=("unnamed",),
+    )
     date_col = _pick(
         m.date_col,
-        ("order_date", "created_at", "timestamp", "txn_date", "invoice_date", "date"),
+        ("order_date", "trans_date_trans_time", "created_at", "timestamp", "txn_date", "invoice_date", "date"),
         value_regex=r"^\d{4}-\d{2}-\d{2}",
+        exclude_substrings=("dob", "birth", "unix_time"),
     )
     price_col = _pick(
         m.price_col,
-        ("price_each", "unit_price", "amount_usd", "amount", "price", "total", "revenue", "cost"),
+        ("price_each", "unit_price", "amount_usd", "amt", "amount", "price", "total", "fare", "revenue", "charge", "fee", "balance", "cost"),
         value_regex=r"^\d+\.\d+$",
+        exclude_substrings=("cc_num", "card", "lat", "long", "lng", "zip", "postal", "phone", "unix_time", "unnamed", "pop", "score"),
     )
     address_col = _pick(
         m.address_col,
         ("purchase_address", "billing_addr", "shipping_address", "address", "addr"),
         value_regex=r"^[^,]+,\s*[^,]+,\s*[A-Z]{2}\s+\d{5}",
     )
-    return ColumnMapping(id_col=id_col, price_col=price_col, date_col=date_col, address_col=address_col)
+    city_col = _pick(m.city_col, ("city", "town"), exclude_substrings=("city_pop",))
+    state_col = _pick(m.state_col, ("state", "province", "region"))
+    zip_col = _pick(m.zip_col, ("zip", "zip_code", "zipcode", "postal_code", "postcode"))
+    street_col = _pick(m.street_col, ("street", "street_address", "address_line_1"))
+    return ColumnMapping(
+        id_col=id_col,
+        price_col=price_col,
+        date_col=date_col,
+        address_col=address_col,
+        city_col=city_col,
+        state_col=state_col,
+        zip_col=zip_col,
+        street_col=street_col,
+    )
 
 
 def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
@@ -346,9 +380,16 @@ def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> Detect
     )
 
 
-def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_col: str | None) -> DetectorFinding:
-    """Vectorized Polars O(N) detector for H(ZIP|City) ~ 0 & uniform low-cardinality street pools."""
-    if not address_col or address_col not in df.columns or len(df) < 500:
+def _detect_zip_city_entropy_and_birthday_collisions(
+    df: pl.DataFrame,
+    address_col: str | None,
+    city_col: str | None = None,
+    state_col: str | None = None,
+    zip_col: str | None = None,
+    street_col: str | None = None,
+) -> DetectorFinding:
+    """Vectorized Polars O(N) detector supporting BOTH concatenated addresses AND normalized (city, state, zip, street) columns."""
+    if len(df) < 500:
         return DetectorFinding(
             detector="geo_entropy_birthday_paradox",
             category="STATISTICAL_SYNTHETIC",
@@ -356,25 +397,53 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
             triggered=False,
             metric_value=1.0,
             threshold=0.10,
-            summary="Address column absent or batch too small.",
+            summary="Batch too small (<500 rows) for geo-entropy test.",
         )
 
-    # Right-indexed Polars split handles both 3-part and 4-part (Apt/Suite) US addresses in O(N)
-    geo = (
-        df.select(pl.col(address_col).cast(pl.String).alias("addr"))
-        .drop_nulls()
-        .select(pl.col("addr").str.split(",").alias("parts"))
-        .filter(pl.col("parts").list.len() >= 3)
-        .select(
-            [
-                pl.col("parts").list.get(0).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
-                pl.col("parts").list.get(-2).str.strip_chars().alias("city"),
-                pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
-                pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
-            ]
+    source_label = address_col or f"{city_col}/{zip_col}"
+    if address_col and address_col in df.columns:
+        # Right-indexed Polars split handles both 3-part and 4-part (Apt/Suite) US addresses in O(N)
+        geo = (
+            df.select(pl.col(address_col).cast(pl.String).alias("addr"))
+            .drop_nulls()
+            .select(pl.col("addr").str.split(",").alias("parts"))
+            .filter(pl.col("parts").list.len() >= 3)
+            .select(
+                [
+                    pl.col("parts").list.get(0).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
+                    pl.col("parts").list.get(-2).str.strip_chars().alias("city"),
+                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
+                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
+                ]
+            )
+            .drop_nulls(subset=["city", "state", "zip"])
         )
-        .drop_nulls(subset=["city", "state", "zip"])
-    )
+    elif city_col and zip_col and city_col in df.columns and zip_col in df.columns:
+        select_exprs = [
+            pl.col(city_col).cast(pl.String).str.strip_chars().alias("city"),
+            (
+                pl.col(state_col).cast(pl.String).str.strip_chars().alias("state")
+                if state_col and state_col in df.columns
+                else pl.lit("NA").alias("state")
+            ),
+            pl.col(zip_col).cast(pl.String).str.strip_chars().alias("zip"),
+            (
+                pl.col(street_col).cast(pl.String).str.strip_chars().alias("street")
+                if street_col and street_col in df.columns
+                else pl.lit(None, dtype=pl.String).alias("street")
+            ),
+        ]
+        geo = df.select(select_exprs).drop_nulls(subset=["city", "zip"])
+    else:
+        return DetectorFinding(
+            detector="geo_entropy_birthday_paradox",
+            category="STATISTICAL_SYNTHETIC",
+            severity="PASS",
+            triggered=False,
+            metric_value=1.0,
+            threshold=0.10,
+            summary="Address or normalized city/zip columns absent.",
+        )
 
     if len(geo) < 500:
         return DetectorFinding(
@@ -384,7 +453,7 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
             triggered=False,
             metric_value=1.0,
             threshold=0.10,
-            summary="Insufficient structured US addresses for geo-entropy test.",
+            summary="Insufficient structured addresses for geo-entropy test.",
         )
 
     city_zip_counts = geo.group_by(["city", "state", "zip"]).len()
@@ -404,15 +473,16 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
     total_geo = float(len(geo))
     joined = city_zip_counts.join(city_totals, on=["city", "state"])
     p_z_given_c = joined["len"].to_numpy() / joined["city_total"].to_numpy()
-    p_c = joined["city_total"].to_numpy() / total_geo
-    # H(ZIP | City) = -sum_{c,z} P(c,z) * log2(P(z|c)) = -sum (len/N) * log2(len/city_total)
     p_cz = joined["len"].to_numpy() / total_geo
     cond_entropy = float(-np.sum(p_cz * np.log2(np.clip(p_z_given_c, 1e-12, 1.0))))
-    _ = p_c
 
     n_streets = int(geo["street"].drop_nulls().n_unique())
-    triggered = (n_cities >= 5 and cond_entropy < 0.10) or (
-        n_cities >= 5 and n_streets <= 60 and cond_entropy < 0.50
+    # Guard against small-town / rural normalized tables (where each tiny town naturally has 1 ZIP):
+    # only trigger zero-ZIP-entropy on normalized tables if avg rows/city >= 50 (major-city concentration) or street pool is artificially tiny.
+    avg_rows_per_city = total_geo / max(n_cities, 1)
+    triggered = (
+        (n_cities >= 5 and cond_entropy < 0.10 and avg_rows_per_city >= 50)
+        or (n_cities >= 5 and n_streets > 0 and n_streets <= 60 and cond_entropy < 0.50)
     )
     return DetectorFinding(
         detector="geo_entropy_birthday_paradox",
@@ -422,9 +492,9 @@ def _detect_zip_city_entropy_and_birthday_collisions(df: pl.DataFrame, address_c
         metric_value=round(cond_entropy, 4),
         threshold=0.10,
         summary=(
-            f"Synthetic geo fingerprint on '{address_col}': H(ZIP|City)={cond_entropy:.4f} bits across {n_cities} cities and {n_streets} distinct streets."
+            f"Synthetic geo fingerprint on '{source_label}': H(ZIP|City)={cond_entropy:.4f} bits across {n_cities} cities and {n_streets} distinct streets."
             if triggered
-            else f"Realistic geo entropy on '{address_col}': H(ZIP|City)={cond_entropy:.3f} bits across {n_cities} cities ({n_streets} streets)."
+            else f"Realistic geo entropy on '{source_label}': H(ZIP|City)={cond_entropy:.3f} bits across {n_cities} cities ({n_streets} streets)."
         ),
     )
 
@@ -464,7 +534,14 @@ class SilentDriftFirewall:
             _detect_ddmmyy_key_wipe(df, resolved.id_col),
             _detect_float32_quantization(df, resolved.price_col),
             _detect_weekday_uniformity(df, resolved.date_col),
-            _detect_zip_city_entropy_and_birthday_collisions(df, resolved.address_col),
+            _detect_zip_city_entropy_and_birthday_collisions(
+                df,
+                resolved.address_col,
+                city_col=resolved.city_col,
+                state_col=resolved.state_col,
+                zip_col=resolved.zip_col,
+                street_col=resolved.street_col,
+            ),
         ]
 
         structural_hits = sum(

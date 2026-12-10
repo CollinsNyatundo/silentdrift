@@ -2,6 +2,11 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.2.3] - 2026-12-10
+### Fixed
+- **Banking / Card Schema Resolution:** Added `amt`, `fare`, `balance`, `charge`, `fee` to `price_col` hints and `trans_num`, `txn_num`, `invoice_no`, `ref_num` to `id_col` hints, while excluding `cc_num`, `lat`, `long`, `zip`, `unix_time`, and `unnamed` from numeric regex fallback so float32 drift on `amt` is never missed.
+- **Normalized Geo Column Support (`city`, `state`, `zip`, `street`):** Extended `ColumnMapping`, `resolve_columns`, and `_detect_zip_city_entropy_and_birthday_collisions` to audit enterprise tables with separate normalized geo columns (with an `avg_rows_per_city >= 50` rural-town false-positive guard).
+
 ## [0.2.2] - 2026-12-10
 ### Fixed
 - **4-Part US Address Support (`Apt`/`Suite`):** Updated `_detect_zip_city_entropy_and_birthday_collisions` to index comma-separated address segments from the right (`list.get(-1)` = `STATE ZIP`, `list.get(-2)` = `City`, `list.get(0)` = `Street`), handling both 3-part and 4-part US addresses in O(N) Polars.
