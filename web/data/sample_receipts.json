@@ -1,0 +1,248 @@
+{
+  "TIER_1_DETERMINISTIC": {
+    "receipt_id": "e963e9e0-c687-41e5-b00e-3ea039f87953",
+    "created_at_utc": "2026-12-10T15:03:11.790127+00:00",
+    "actor_key_prefix": "demo-audit",
+    "dataset_name": "clean_stripe_payouts",
+    "input_sha256": "53ae2daea82a39132398354ae7bebd616e967ae6986e0be29ef4f985a0124d9c",
+    "row_count": 100,
+    "adjudication_tier": "TIER_1_DETERMINISTIC",
+    "authenticity_score": 1.0,
+    "structural_hard_hits": 0,
+    "synthetic_signal_hits": 0,
+    "elapsed_ms": 9.04,
+    "resolved_columns": {
+      "id_col": "txn_id",
+      "price_col": "amount_usd",
+      "date_col": "created_at",
+      "address_col": "billing_addr"
+    },
+    "findings": [
+      {
+        "detector": "inline_headers_and_nulls",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.0,
+        "summary": "Zero embedded CSV headers or all-NULL rows detected.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "year_day_swap",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.08,
+        "threshold": 0.9,
+        "summary": "Temporal span on 'created_at' healthy (1 distinct years, top-2 day share 8.0%).",
+        "affected_rows": 0
+      },
+      {
+        "detector": "ddmmyy_key_wipe",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.05,
+        "summary": "Primary key 'txn_id' integrity verified.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "float32_quantization",
+        "category": "FINANCIAL_PRECISION",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.05,
+        "summary": "No IEEE-754 float32 quantization artifacts detected on 'amount_usd'.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "weekday_uniformity",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.022,
+        "summary": "Batch too small (<500 rows) or timestamp column absent.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "geo_entropy_birthday_paradox",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 1.0,
+        "threshold": 0.1,
+        "summary": "Address column absent or batch too small.",
+        "affected_rows": 0
+      }
+    ],
+    "receipt_sha256": "bc34cf659123098a0b637ba03ed6c3a53fcae39f09bf188262490825317202eb"
+  },
+  "TIER_2_PROBABILISTIC": {
+    "receipt_id": "808f35f3-3f39-40d5-9335-751474286796",
+    "created_at_utc": "2026-12-10T15:03:11.795044+00:00",
+    "actor_key_prefix": "demo-audit",
+    "dataset_name": "float32_payout_drift",
+    "input_sha256": "4fb21514724c7f48e364954b53f6f7299e389f8434e841877a2034efd4b787c7",
+    "row_count": 100,
+    "adjudication_tier": "TIER_2_PROBABILISTIC",
+    "authenticity_score": 0.85,
+    "structural_hard_hits": 0,
+    "synthetic_signal_hits": 0,
+    "elapsed_ms": 3.93,
+    "resolved_columns": {
+      "id_col": "txn_id",
+      "price_col": "amount_usd",
+      "date_col": "created_at",
+      "address_col": "billing_addr"
+    },
+    "findings": [
+      {
+        "detector": "inline_headers_and_nulls",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.0,
+        "summary": "Zero embedded CSV headers or all-NULL rows detected.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "year_day_swap",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.08,
+        "threshold": 0.9,
+        "summary": "Temporal span on 'created_at' healthy (1 distinct years, top-2 day share 8.0%).",
+        "affected_rows": 0
+      },
+      {
+        "detector": "ddmmyy_key_wipe",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.05,
+        "summary": "Primary key 'txn_id' integrity verified.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "float32_quantization",
+        "category": "FINANCIAL_PRECISION",
+        "severity": "HIGH",
+        "triggered": true,
+        "metric_value": 1.0,
+        "threshold": 0.05,
+        "summary": "IEEE-754 float32 quantization noise on 'amount_usd' in 100/100 values (100.0%) \u2014 sub-cent monetary drift risk.",
+        "affected_rows": 100
+      },
+      {
+        "detector": "weekday_uniformity",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.022,
+        "summary": "Batch too small (<500 rows) or timestamp column absent.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "geo_entropy_birthday_paradox",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 1.0,
+        "threshold": 0.1,
+        "summary": "Address column absent or batch too small.",
+        "affected_rows": 0
+      }
+    ],
+    "receipt_sha256": "923aa9449cbb3a9884bcd90dea60e88a6edf2182055a3f42af6d08561dad4a76"
+  },
+  "TIER_3_HARD_REFUSAL": {
+    "receipt_id": "9d811e1b-811c-49b3-b7f3-dc6b7a236049",
+    "created_at_utc": "2026-12-10T15:03:11.809831+00:00",
+    "actor_key_prefix": "demo-audit",
+    "dataset_name": "sale_2019_feb_key_wipe",
+    "input_sha256": "10957b87710ee018e204a1880aa063e8c7e7f20258776c670b5652af081a1960",
+    "row_count": 2000,
+    "adjudication_tier": "TIER_3_HARD_REFUSAL",
+    "authenticity_score": 0.3,
+    "structural_hard_hits": 1,
+    "synthetic_signal_hits": 1,
+    "elapsed_ms": 14.34,
+    "resolved_columns": {
+      "id_col": "Order_ID",
+      "price_col": "Price_Each",
+      "date_col": "Order_Date",
+      "address_col": "Purchase_Address"
+    },
+    "findings": [
+      {
+        "detector": "inline_headers_and_nulls",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.0,
+        "summary": "Zero embedded CSV headers or all-NULL rows detected.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "year_day_swap",
+        "category": "STRUCTURAL_HARD",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0875,
+        "threshold": 0.9,
+        "summary": "Temporal span on 'Order_Date' healthy (1 distinct years, top-2 day share 8.8%).",
+        "affected_rows": 0
+      },
+      {
+        "detector": "ddmmyy_key_wipe",
+        "category": "STRUCTURAL_HARD",
+        "severity": "CRITICAL",
+        "triggered": true,
+        "metric_value": 1.0,
+        "threshold": 0.05,
+        "summary": "Primary key corruption on 'Order_ID': 1,932 NULL/empty IDs and 68 date-coerced IDs (100.0% affected).",
+        "affected_rows": 2000
+      },
+      {
+        "detector": "float32_quantization",
+        "category": "FINANCIAL_PRECISION",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.0,
+        "threshold": 0.05,
+        "summary": "No IEEE-754 float32 quantization artifacts detected on 'Price_Each'.",
+        "affected_rows": 0
+      },
+      {
+        "detector": "weekday_uniformity",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "PASS",
+        "triggered": false,
+        "metric_value": 0.12059,
+        "threshold": 0.022,
+        "summary": "Natural day-of-week variance observed on 'Order_Date' (CV=0.1206).",
+        "affected_rows": 0
+      },
+      {
+        "detector": "geo_entropy_birthday_paradox",
+        "category": "STATISTICAL_SYNTHETIC",
+        "severity": "HIGH",
+        "triggered": true,
+        "metric_value": -0.0,
+        "threshold": 0.1,
+        "summary": "Synthetic geo fingerprint on 'Purchase_Address': H(ZIP|City)=-0.0000 bits across 10 cities and 48 distinct streets.",
+        "affected_rows": 0
+      }
+    ],
+    "receipt_sha256": "baacec46dbd88e0a728dd3a5b7f5be4866336ce43e5dfce340c1312e293e3b20"
+  }
+}
