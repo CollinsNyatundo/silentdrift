@@ -1,0 +1,277 @@
+"""Hardened FastAPI sidecar implementing docs/07-SECURITY-FRAMEWORK.md."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+import uuid
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from silentdrift import __version__
+from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
+from silentdrift.storage import AuditStore, AuthenticatedCaller
+
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
+DATASET_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
+
+logger = logging.getLogger("silentdrift.api")
+
+
+class _RedactingFormatter(logging.Formatter):
+    _SECRET_RE = re.compile(r"(sd_[A-Za-z0-9_-]{12,}|Bearer\s+\S+)", re.IGNORECASE)
+
+    def format(self, record: logging.LogRecord) -> str:
+        msg = super().format(record)
+        return self._SECRET_RE.sub("[REDACTED]", msg)
+
+
+if not logger.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(_RedactingFormatter('{"ts":"%(asctime)s","level":"%(levelname)s","msg":"%(message)s"}'))
+    logger.addHandler(_handler)
+    logger.setLevel(logging.INFO)
+
+
+class FindingDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    detector: str
+    category: str
+    severity: str
+    triggered: bool
+    metric_value: float
+    threshold: float
+    summary: str
+    affected_rows: int
+
+
+class ValidationReceiptDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    receipt_id: str
+    created_at_utc: str
+    actor_key_prefix: str
+    dataset_name: str
+    input_sha256: str
+    row_count: int
+    adjudication_tier: str
+    authenticity_score: float
+    findings: list[FindingDTO]
+    receipt_sha256: str
+
+
+class HealthDTO(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    version: str
+
+
+class SlidingWindowRateLimiter:
+    """In-memory sliding-window rate limiter per caller identity (Vuln #45)."""
+
+    def __init__(self, max_requests: int = 60, window_seconds: int = 60) -> None:
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def check(self, key: str) -> bool:
+        now = time.monotonic()
+        q = self._hits[key]
+        cutoff = now - self.window_seconds
+        while q and q[0] < cutoff:
+            q.popleft()
+        if len(q) >= self.max_requests:
+            return False
+        q.append(now)
+        return True
+
+
+def create_app(
+    db_path: Path | str | None = None,
+    scorecard_path: Path | str | None = None,
+    rate_limit_max: int = 60,
+    rate_limit_window_s: int = 60,
+) -> FastAPI:
+    env = os.getenv("SILENTDRIFT_ENV", "development").lower()
+    is_prod = env == "production"
+
+    app = FastAPI(
+        title="SilentDrift Firewall API",
+        version=__version__,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None if is_prod else "/redoc",
+        openapi_url=None if is_prod else "/openapi.json",
+    )
+
+    store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
+    limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
+    scorecard_file = Path(scorecard_path or os.getenv("SILENTDRIFT_SCORECARD_PATH", "benchmarks/latest_scorecard.json"))
+
+    app.state.audit_store = store
+    app.state.rate_limiter = limiter
+
+    # Strict CORS allowlist (Vuln #31)
+    raw_origins = os.getenv("SILENTDRIFT_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    allowed_origins = [o.strip() for o in raw_origins.split(",") if o.strip() and o.strip() != "*"]
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["X-API-Key", "Content-Type"],
+    )
+
+    @app.middleware("http")
+    async def security_headers_and_query_guard(request: Request, call_next: Any) -> Any:
+        # Reject API keys passed in URL query strings (Vuln #49)
+        lower_q = {k.lower() for k in request.query_params.keys()}
+        if lower_q & {"api_key", "x-api-key", "apikey", "token"}:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error": "Credentials must be sent via X-API-Key header, never in URLs."},
+            )
+
+        response = await call_next(request)
+        # Centralized security headers (Vulns #32, #33, #53)
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+        return response
+
+    @app.exception_handler(Exception)
+    async def generic_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        # Never leak stack traces or internal paths (Vuln #51)
+        correlation_id = str(uuid.uuid4())
+        logger.error("unhandled_error correlation_id=%s path=%s err=%s", correlation_id, request.url.path, type(exc).__name__)
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"error": "Internal server error", "correlation_id": correlation_id},
+        )
+
+    async def get_caller(
+        request: Request,
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    ) -> AuthenticatedCaller:
+        if not x_api_key:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-API-Key header.")
+        caller = store.authenticate_key(x_api_key)
+        if caller is None:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked API key.")
+        rate_id = f"{caller.key_prefix}:{request.client.host if request.client else 'local'}"
+        if not limiter.check(rate_id):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded.",
+                headers={"Retry-After": str(limiter.window_seconds)},
+            )
+        return caller
+
+    def require_scope(required: str) -> Any:
+        async def _dep(caller: AuthenticatedCaller = Depends(get_caller)) -> AuthenticatedCaller:
+            if required not in caller.scopes:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Missing required scope: {required}",
+                )
+            return caller
+
+        return _dep
+
+    @app.get("/v1/health", response_model=HealthDTO)
+    async def health() -> HealthDTO:
+        return HealthDTO(status="ok", version=__version__)
+
+    @app.post("/v1/validate", response_model=ValidationReceiptDTO)
+    async def validate_batch(
+        file: UploadFile = File(...),
+        dataset_name: str = Form(...),
+        strict_http: bool = Form(default=False),
+        caller: AuthenticatedCaller = Depends(require_scope("validate:write")),
+    ) -> JSONResponse | ValidationReceiptDTO:
+        if not DATASET_NAME_RE.match(dataset_name):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid dataset_name; allowed pattern ^[a-zA-Z0-9._-]{1,128}$.",
+            )
+
+        raw = await file.read(MAX_UPLOAD_BYTES + 1)
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail="Uploaded CSV exceeds 10 MB limit.",
+            )
+        if not raw or b"\x00" in raw[:4096]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file must be a non-empty UTF-8 CSV (binary payloads rejected).",
+            )
+        try:
+            raw[:4096].decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Uploaded file is not valid UTF-8 CSV.",
+            ) from exc
+
+        fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
+        try:
+            receipt = await run_in_threadpool(fw.evaluate_csv_bytes, raw, dataset_name, False)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Malformed CSV payload.",
+            ) from exc
+
+        await run_in_threadpool(store.save_receipt, receipt)
+        dto = ValidationReceiptDTO(
+            receipt_id=receipt.receipt_id,
+            created_at_utc=receipt.created_at_utc,
+            actor_key_prefix=receipt.actor_key_prefix,
+            dataset_name=receipt.dataset_name,
+            input_sha256=receipt.input_sha256,
+            row_count=receipt.row_count,
+            adjudication_tier=receipt.adjudication_tier,
+            authenticity_score=receipt.authenticity_score,
+            findings=[FindingDTO(**f.__dict__) for f in receipt.findings],
+            receipt_sha256=receipt.receipt_sha256,
+        )
+        if strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
+            return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content=dto.model_dump())
+        return dto
+
+    @app.get("/v1/receipts/{receipt_id}", response_model=ValidationReceiptDTO)
+    async def get_receipt(
+        receipt_id: str,
+        caller: AuthenticatedCaller = Depends(require_scope("receipts:read")),
+    ) -> ValidationReceiptDTO:
+        record = await run_in_threadpool(store.get_receipt_for_caller, receipt_id, caller)
+        if record is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Receipt not found.")
+        return ValidationReceiptDTO(**record)
+
+    @app.get("/v1/benchmark/latest")
+    async def get_latest_benchmark(
+        caller: AuthenticatedCaller = Depends(require_scope("benchmark:read")),
+    ) -> dict[str, Any]:
+        _ = caller
+        if not scorecard_file.exists():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No benchmark scorecard found.")
+        return json.loads(scorecard_file.read_text(encoding="utf-8"))
+
+    return app
+
+
+app = create_app()

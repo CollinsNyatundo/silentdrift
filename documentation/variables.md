@@ -1,0 +1,20 @@
+# Variables & Secrets — SilentDrift
+
+## Configuration Inventory
+
+| Name | Used By | Scope | Source | Rotation | Risk |
+| :--- | :--- | :---: | :--- | :--- | :--- |
+| `SILENTDRIFT_ENV` | FastAPI app (`app.py`) | Server | Env var (`development` / `production`) | N/A | Setting `development` in prod exposes `/docs` |
+| `SILENTDRIFT_DB_PATH` | `AuditStore` (`app.py`) | Server | Env var (default `data/silentdrift_audit.db`) | N/A | Contains hashed API keys & audit receipts; keep off web root |
+| `SILENTDRIFT_SCORECARD_PATH` | FastAPI app (`app.py`) | Server | Env var (default `benchmarks/latest_scorecard.json`) | N/A | Read-only benchmark artifact |
+| `SILENTDRIFT_CORS_ORIGINS` | CORSMiddleware (`app.py`) | Server | Env var (comma-separated allowlist) | N/A | Wildcard `*` explicitly stripped at startup |
+| `X-API-Key` (runtime header) | API Clients → Sidecar | Client → Server | Issued once via `AuditStore.create_api_key`, stored hashed | Revoke via `revoke_api_key()` & reissue | Compromised key allows scoped calls until revoked |
+
+## Client-Side Secret Confirmation
+- Confirmed: `web/` static bundle contains **zero** API keys, database URLs, or private tokens.
+
+## Pre-Go-Live Checklist
+- [ ] Set `SILENTDRIFT_ENV=production` (disables `/docs`, `/redoc`, `/openapi.json`).
+- [ ] Restrict `SILENTDRIFT_CORS_ORIGINS` to exact production HTTPS origin(s).
+- [ ] Ensure `data/*.db`, `*.bak`, and `.env` are outside any static web root and remain in `.gitignore`.
+- [ ] Run `pytest tests/test_security_hardening.py` before every deployment.

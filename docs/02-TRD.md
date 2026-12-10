@@ -1,0 +1,90 @@
+# 2. Technical Requirements Document (TRD) — SilentDrift
+
+## Platforms
+- **Core Library & CLI:** Python 3.11+ (Windows, Linux, macOS), packaged via `pyproject.toml` (`hatchling` / `setuptools` wheel + sdist).
+- **Sidecar API:** Containerizable FastAPI (`uvicorn`) HTTP/JSON microservice.
+- **Web Dashboard:** Static-exportable React / Next.js (or Vite React + TypeScript) dashboard hosted on Vercel / GitHub Pages / `collinsnyagaka.com`.
+
+---
+
+## Frontend & Hosting
+- **Framework:** Next.js / React + TypeScript + Tailwind CSS (strict mode, zero `any`).
+- **Data Binding:** Reads static `benchmarks/latest_scorecard.json` at build/load time and optionally connects to a local/self-hosted FastAPI sidecar via explicit CORS allowlist.
+- **Deployment Target:** Static export (`out/`) compatible with Vercel, Cloudflare Pages, or GitHub Pages. No server-side secrets bundled client-side.
+
+---
+
+## Backend & Data Store
+- **Core Compute:** Python 3.11+, `polars` (streaming `O(N)` analytics), `duckdb` (in-process OLAP chaos target), `pandas` (legacy chaos target), `numpy` & `scipy` (chi-squared, KS test, entropy, float32 mantissa inspection), `decimal.Decimal` (exact financial arithmetic).
+- **API Service:** `FastAPI` + `Pydantic v2` (`extra="forbid"` strict schemas) + `uvicorn`.
+- **Audit Receipt Store:** SQLite3 in WAL mode (`data/silentdrift_audit.db`, parameterized queries only) storing immutable quarantine receipts and key-hash metadata. Optional PostgreSQL support via standard DSN.
+
+---
+
+## Authentication & Roles
+- **Mechanism:** Server-issued high-entropy API keys (`secrets.token_urlsafe(32)`), transmitted exclusively via `X-API-Key` HTTP header (never query params/URLs).
+- **Storage:** Only `SHA-256` digests + 8-char key prefix are stored in memory/SQLite; verification uses `hmac.compare_digest` (constant-time).
+- **Scopes (Least Privilege):**
+  - `validate:write` — Submit CSV/JSON batch to `POST /v1/validate`.
+  - `receipts:read` — Retrieve audit receipt metadata via `GET /v1/receipts/{receipt_id}`.
+  - `benchmark:read` — Read latest cross-engine chaos scorecard via `GET /v1/benchmark/latest`.
+- **Public Endpoints (Explicitly Documented):** `GET /v1/health` (liveness only, zero sensitive metadata).
+
+---
+
+## External Services & APIs
+- **Local-First Core:** Zero external network calls required for extraction, mutation, benchmarking, or firewall evaluation.
+- **Optional Integrations:**
+  - `MLflow` (local tracking URI `./mlruns` or configured server) — logs authenticity metrics & tags.
+  - `OpenTelemetry` (structured JSON spans/receipts) — exported to stdout/file or OTLP collector.
+
+---
+
+## Architecture & Data Movement
+
+```mermaid
+flowchart LR
+    BAK["Sale_2019.bak (Raw 8KB MDF)"] --> EXT["Zero-SQL Binary Extractor"]
+    EXT --> GOLD["Golden Decimal Ledger (Parquet/CSV)"]
+    GOLD --> MUT["5-Pathology Chaos Mutator"]
+    MUT --> BENCH["Chaos Benchmark (DuckDB / Polars / Pandas)"]
+    BENCH --> SC["latest_scorecard.json"]
+    SC --> UI["Compliance & Leaderboard Web UI"]
+
+    BATCH["Incoming CSV / DataFrame Batch"] --> FW["O(N) Data-Forensics Firewall"]
+    FW --> ADJ["3-Tier Evidential Adjudicator"]
+    ADJ -->|Tier 1/2/3| RCPT["SHA-256 Immutable Audit Receipt (SQLite)"]
+    ADJ -->|ML Gate| MLF["MLflow Pre-Training Hook"]
+    ADJ -->|API| API["Hardened FastAPI Sidecar"]
+```
+
+---
+
+## Security & Privacy
+- Full 75-Vulnerability Handbook mapping lives in `docs/07-SECURITY-FRAMEWORK.md`.
+- **Hard Controls:**
+  - Zero SQL string interpolation; 100% parameterized queries.
+  - Zero `pickle`, `eval`, `exec`, or `subprocess(..., shell=True)`.
+  - Strict 10 MB upload cap, magic-byte/UTF-8 CSV validation, and row-count ceiling (`250,000` rows per sync API call) to prevent resource exhaustion.
+  - Per-key & per-IP sliding-window rate limiting (`429 Too Many Requests`).
+  - Security headers middleware (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`).
+  - Structured JSON logging with automatic redaction of `X-API-Key`, `Authorization`, and raw PII address fields.
+  - Generic client error payloads containing only a `correlation_id`; stack traces stay in protected server logs.
+
+---
+
+## Performance & Reliability Targets
+- **Firewall Throughput:** `< 2.0s` per `1,000,000` rows in `O(N)` vectorized NumPy/Polars mode (`< 0.4s` for 185,950 rows).
+- **API Latency:** `< 250ms` p95 for 10,000-row CSV validation payloads.
+- **Determinism:** 100% bit-exact reproducibility on mutator seeds, `Decimal` totals, and SHA-256 receipts.
+
+---
+
+## Environments & Delivery
+- **Development:** Local `.venv` (`uv`), `pytest` unit + integration + negative security suite.
+- **CI/CD:** GitHub Actions (`.github/workflows/ci.yml`) running `pytest`, chaos benchmark regression check, and `python -m build` wheel verification on every push/PR.
+
+---
+
+## Key Technical Decisions & Tradeoffs
+See `docs/adr/ADR-001` through `ADR-005` for full rationale and rejected alternatives.

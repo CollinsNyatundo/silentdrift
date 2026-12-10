@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SilentDrift — Cross-Engine Silent-Corruption Leaderboard</title>
+  <style>
+    :root {
+      --bg: #0A0D12; --surface: #11161F; --border: #1E2736;
+      --text: #F1F5F9; --muted: #94A3B8; --accent: #38BDF8;
+      --pass: #10B981; --warn: #F59E0B; --fail: #EF4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 32px 20px 64px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 28px; flex-wrap: wrap; gap: 16px; }
+    h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); margin: 6px 0 0; font-size: 0.95rem; }
+    .badge { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+    .kpi-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-family: ui-monospace, monospace; font-size: 1.6rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+    h2 { font-size: 1.15rem; margin: 28px 0 12px; letter-spacing: -0.01em; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; background: #0E131B; }
+    .mono { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+    .pill { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; font-family: ui-monospace, monospace; }
+    .pill-fail { background: rgba(239,68,68,0.16); color: var(--fail); border: 1px solid rgba(239,68,68,0.35); }
+    .pill-pass { background: rgba(16,185,129,0.16); color: var(--pass); border: 1px solid rgba(16,185,129,0.35); }
+    .pill-warn { background: rgba(245,158,11,0.16); color: var(--warn); border: 1px solid rgba(245,158,11,0.35); }
+    .meta { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+    footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    a { color: var(--accent); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>SilentDrift — Silent-Corruption Leaderboard</h1>
+        <p class="subtitle">Empirical cross-engine chaos audit grounded in 185,950 financial records from Sale_2019.bak</p>
+      </div>
+      <span class="badge" id="status-badge">v0.1.0 · Static Verified Scorecard</span>
+    </header>
+
+    <section class="kpis" id="kpi-strip"></section>
+
+    <h2>Cross-Engine Chaos Matrix (DuckDB vs. Polars vs. Pandas)</h2>
+    <div style="overflow-x:auto;">
+      <table id="matrix-table">
+        <thead>
+          <tr>
+            <th>Pathology</th>
+            <th>DuckDB</th>
+            <th>Polars</th>
+            <th>Pandas</th>
+            <th>SilentDrift Firewall</th>
+          </tr>
+        </thead>
+        <tbody id="matrix-body"></tbody>
+      </table>
+    </div>
+
+    <footer>
+      <span>SilentDrift v0.1.0 · MIT License · Zero-dependency static build</span>
+      <span>Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a> · <a href="https://github.com/CollinsNyatundo" target="_blank" rel="noopener noreferrer">GitHub</a></span>
+    </footer>
+  </div>
+
+  <script>
+    const PATHOLOGY_LABELS = {
+      p1_year_day_swap: { name: "Year/Day Swap (MM/DD/YY -> 31 yrs)", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
+      p2_ddmmyy_key_wipe: { name: "DDMMYY Key Wipe (88.7% NULL + DATE)", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
+      p3_float32_quantization: { name: "IEEE-754 Float32 Quantization", fw: "TIER_2_PROBABILISTIC", fwClass: "pill-warn" },
+      p4_inline_headers_nulls: { name: "Inline CSV Headers + NULL Bursts", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
+      p5_synthetic_fingerprints: { name: "Synthetic Birthday-Paradox Fingerprints", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" }
+    };
+
+    function createEl(tag, cls, text) {
+      const el = document.createElement(tag);
+      if (cls) el.className = cls;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    async function render() {
+      const resp = await fetch("../benchmarks/latest_scorecard.json");
+      const sc = await resp.json();
+
+      const kpis = [
+        { label: "Audited Records", val: sc.ground_truth.clean_rows.toLocaleString(), sub: "Exact Decimal: $" + sc.ground_truth.exact_decimal_revenue_usd },
+        { label: "DuckDB Silent Failure", val: Math.round(sc.engine_summary.DuckDB.silent_failure_rate * 100) + "%", sub: sc.engine_summary.DuckDB.silent_corruptions + "/5 pathologies accepted silently" },
+        { label: "Polars Silent Failure", val: Math.round(sc.engine_summary.Polars.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Polars.loud_refusals + "/5 caught loudly (inline headers)" },
+        { label: "Pandas Silent Failure", val: Math.round(sc.engine_summary.Pandas.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Pandas.silent_corruptions + "/5 pathologies accepted silently" }
+      ];
+
+      const strip = document.getElementById("kpi-strip");
+      kpis.forEach(k => {
+        const card = createEl("div", "card");
+        card.appendChild(createEl("div", "kpi-label", k.label));
+        card.appendChild(createEl("div", "kpi-val", k.val));
+        card.appendChild(createEl("div", "kpi-sub", k.sub));
+        strip.appendChild(card);
+      });
+
+      const tbody = document.getElementById("matrix-body");
+      Object.keys(PATHOLOGY_LABELS).forEach(pkey => {
+        const tr = createEl("tr");
+        tr.appendChild(createEl("td", "", PATHOLOGY_LABELS[pkey].name));
+
+        ["DuckDB", "Polars", "Pandas"].forEach(eng => {
+          const cell = sc.matrix.find(r => r.engine === eng && r.pathology === pkey);
+          const td = createEl("td");
+          if (cell) {
+            const isLoud = cell.outcome === "LOUD_REFUSAL";
+            td.appendChild(createEl("span", "pill " + (isLoud ? "pill-pass" : "pill-fail"), cell.outcome));
+            const detail = isLoud
+              ? "Refused in " + cell.elapsed_ms + "ms"
+              : "yrs=" + cell.distinct_years + " · null_id=" + cell.null_order_ids.toLocaleString() + " · drift=$" + cell.drift_usd + " (" + cell.elapsed_ms + "ms)";
+            td.appendChild(createEl("div", "meta mono", detail));
+          }
+          tr.appendChild(td);
+        });
+
+        const fwTd = createEl("td");
+        fwTd.appendChild(createEl("span", "pill " + PATHOLOGY_LABELS[pkey].fwClass, PATHOLOGY_LABELS[pkey].fw));
+        tr.appendChild(fwTd);
+        tbody.appendChild(tr);
+      });
+    }
+    render().catch(err => {
+      document.getElementById("status-badge").textContent = "Serve via HTTP to load ../benchmarks/latest_scorecard.json";
+    });
+  </script>
+</body>
+</html>

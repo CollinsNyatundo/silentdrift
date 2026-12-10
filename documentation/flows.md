@@ -1,0 +1,27 @@
+# Flows — SilentDrift
+
+Only load-bearing flows touching permissions, data integrity, or audit side effects are mapped here.
+
+## Flow 1: Pre-Ingestion Batch Validation (`POST /v1/validate`)
+- **Actor:** Pipeline client (Airflow / `dlt` / CI) with an active `X-API-Key`.
+- **Precondition:** Key exists in `api_keys` (`is_active = 1`) and holds `validate:write`.
+- **Success Outcome:** Returns signed `ValidationReceiptDTO` (`TIER_1_DETERMINISTIC` / `TIER_2_PROBABILISTIC` / `TIER_3_HARD_REFUSAL`) and appends immutable row to `audit_receipts`.
+
+| Step | Component | Trust Boundary | Authz / Guard Check | Deny Case | Side Effect |
+| :---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `security_headers_and_query_guard` | Client → API | Reject credentials in URL query params | `400 Bad Request` | None |
+| 2 | `get_caller` | Client → API | SHA-256 `hmac.compare_digest` on `X-API-Key` + sliding-window rate limit | `401 Unauthorized` / `429 Too Many Requests` | Increments rate-limit window |
+| 3 | `require_scope("validate:write")` | API | Caller scopes contain `validate:write` | `403 Forbidden` | None |
+| 4 | `validate_batch` | API | `dataset_name` regex, `<=10MB`, UTF-8 / zero NUL bytes | `422` / `413` / `400` | None |
+| 5 | `SilentDriftFirewall.evaluate_csv_bytes` | API → Worker Thread | Strict `infer_schema=False` parse + 6 `O(N)` detectors | `400` on malformed CSV | In-memory only (zero disk writes) |
+| 6 | `AuditStore.save_receipt` | API → SQLite | Parameterized `INSERT` into `audit_receipts` | `500` generic + `correlation_id` | Appends immutable SHA-256 receipt |
+
+## Flow 2: Audit Receipt Retrieval (`GET /v1/receipts/{receipt_id}`)
+- **Actor:** API caller holding `receipts:read`.
+- **Authz Check (BOLA Defense):** `AuditStore.get_receipt_for_caller` verifies `receipt.actor_key_prefix == caller.key_prefix` unless caller holds `admin:read`.
+- **Deny Case:** Returns `404 Not Found` for both nonexistent IDs and cross-caller IDs (prevents enumeration).
+- **Side Effect:** Read-only.
+
+## Flow 3: MLflow Pre-Training Gate (`validate_mlflow_training_data`)
+- **Actor:** ML training script inside an active MLflow run.
+- **Guard:** Evaluates DataFrame in-process, logs `silentdrift_authenticity_score` + `silentdrift.receipt_sha256` tags, and raises `BatchQuarantinedError` on `TIER_3_HARD_REFUSAL` before training executes.

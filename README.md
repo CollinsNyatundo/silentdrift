@@ -1,0 +1,81 @@
+# SilentDrift
+
+**Pre-Ingestion Financial & ML Data-Integrity Firewall and Cross-Engine Silent-Corruption Chaos Benchmark.**
+
+Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
+
+**SilentDrift** stops silent corruption *before* warehouse ingestion or ML training, binding every batch decision to an immutable SHA-256 receipt under a **3-Tier Evidential Adjudication Contract**.
+
+---
+
+## Live Cross-Engine Silent-Corruption Leaderboard (185,950-Row Forensic Suite)
+
+Grounded in our raw binary MTF/MDF autopsy of a real 30.49 MB SQL Server 2022 backup (`Sale_2019.bak`, exact Decimal revenue `$34,492,035.97` vs. raw float32 `$34,492,035.80`):
+
+| Pathology (Empirical Ratio) | DuckDB | Polars | Pandas | SilentDrift Firewall |
+| :--- | :---: | :---: | :---: | :---: |
+| **1. Year/Day Swap** (`MM/DD/YY` → 31 yearly partitions) | `SILENT CORRUPTION` (31 yrs) | `SILENT CORRUPTION` (31 yrs) | `SILENT CORRUPTION` (31 yrs) | **`TIER_3_HARD_REFUSAL`** |
+| **2. `DDMMYY` Key Wipe** (164,978 `NULL` + `DATE` keys) | `SILENT CORRUPTION` (`DATE`) | `SILENT CORRUPTION` (`Date`) | `SILENT CORRUPTION` (`str`) | **`TIER_3_HARD_REFUSAL`** |
+| **3. Float32 Quantization** (`999.989990234375`, `$0.17` drift) | `SILENT CORRUPTION` (`$0.17`) | `SILENT CORRUPTION` (`$0.17`) | `SILENT CORRUPTION` (`$0.17`) | **`TIER_2_PROBABILISTIC`** |
+| **4. Inline CSV Headers + NULL Bursts** (353 hdrs + 538 NULLs) | `SILENT CORRUPTION` (`VARCHAR`) | **`LOUD REFUSAL`** (9.8ms) | `SILENT CORRUPTION` (`str`) | **`TIER_3_HARD_REFUSAL`** |
+| **5. Synthetic Fingerprints** (48 streets, 10 ZIPs, flat DOW) | `SILENT CORRUPTION` | `SILENT CORRUPTION` | `SILENT CORRUPTION` | **`TIER_3_HARD_REFUSAL`** |
+| **Silent Failure Rate** | **100% (5/5)** | **80% (4/5)** | **100% (5/5)** | **0% (0/5)** |
+
+Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](benchmarks/latest_scorecard.json).
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    BAK["Raw SQL Server .bak (8KB MDF)"] --> EXT["Zero-SQL Binary Extractor"]
+    EXT --> GOLD["Decimal-Exact Golden Ledger"]
+    GOLD --> MUT["5-Pathology Chaos Mutator"]
+    MUT --> BENCH["Chaos Benchmark (DuckDB / Polars / Pandas)"]
+    BENCH --> UI["Compliance & Leaderboard Web UI (web/)"]
+
+    IN["Incoming CSV / DataFrame"] --> FW["O(N) Data-Forensics Firewall"]
+    FW --> ADJ["3-Tier Evidential Adjudicator"]
+    ADJ --> RCPT["SHA-256 Immutable Receipt (SQLite WAL)"]
+    ADJ --> MLF["MLflow Pre-Training Gate"]
+    ADJ --> API["Hardened FastAPI Sidecar"]
+```
+
+---
+
+## Quickstart
+
+```bash
+git clone https://github.com/CollinsNyatundo/silentdrift.git
+cd silentdrift
+uv venv .venv
+uv pip install -e ".[dev,mlflow]"
+
+# Run the full test suite (Chaos Benchmark, Out-of-Sample ROC, 75-Vuln Security Tests)
+pytest -v
+
+# Validate any CSV through the O(N) firewall CLI
+silentdrift validate path/to/batch.csv --fail-on-refusal
+```
+
+### Python / MLflow Pre-Training Gate
+```python
+import polars as pl
+from silentdrift.integrations.mlflow_gate import validate_mlflow_training_data
+
+df = pl.read_csv("incoming_transactions.csv", infer_schema=False)
+receipt = validate_mlflow_training_data(df, dataset_name="q4_transactions", block_on_tier3=True)
+print(receipt.adjudication_tier, receipt.receipt_sha256)
+```
+
+---
+
+## Engineering & Security Documentation
+- **6 Core Specifications:** [01-PRD](docs/01-PRD.md) · [02-TRD](docs/02-TRD.md) · [03-App-Flow](docs/03-APP-FLOW.md) · [04-UI-UX-Brief](docs/04-UI-UX-DESIGN-BRIEF.md) · [05-Backend-Schema](docs/05-BACKEND-SCHEMA.md) · [06-Implementation-Plan](docs/06-IMPLEMENTATION-PLAN.md)
+- **Security Framework (75-Vulnerability Handbook Mapped):** [07-SECURITY-FRAMEWORK.md](docs/07-SECURITY-FRAMEWORK.md)
+- **Architecture Decision Records:** [ADR-001](docs/adr/ADR-001-zero-sql-binary-bak-extraction.md) · [ADR-002](docs/adr/ADR-002-three-tier-evidential-adjudication.md) · [ADR-003](docs/adr/ADR-003-multi-signal-joint-scoring-firewall.md) · [ADR-004](docs/adr/ADR-004-decimal-exact-monetary-reconciliation.md) · [ADR-005](docs/adr/ADR-005-hardened-fastapi-sidecar-security.md)
+- **Shipping Review Artifacts:** [architecture.md](documentation/architecture.md) · [flows.md](documentation/flows.md) · [permissions.md](documentation/permissions.md) · [variables.md](documentation/variables.md) · [tests.md](documentation/tests.md)
+
+## License & Author
+MIT License — Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).
