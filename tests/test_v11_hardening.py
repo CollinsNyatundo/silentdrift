@@ -657,3 +657,37 @@ def test_macro_scale_float32_ulp_quantization_and_fp_guards(tmp_path: Path) -> N
     )
     assert next(f for f in native_res.receipt.findings if f.detector == "float32_quantization").triggered is True
     assert native_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL
+
+
+def test_nested_geoparquet_binary_list_struct_and_native_datetime(tmp_path: Path) -> None:
+    """Nested List(Struct), raw Binary WKB, Struct, and native Datetime Parquet tables must audit cleanly."""
+    import datetime as dt
+
+    from silentdrift.baseline import BaselineBundle
+
+    pq_path = tmp_path / "geoparquet_like.parquet"
+    n = 600
+    days = [1 + ((i * 7 + (i % 5)) % 28) for i in range(n)]
+    df = pl.DataFrame(
+        {
+            "id": [f"OV-{i}" for i in range(n)],
+            "price": [19.99 + (i % 10) for i in range(n)],
+            "pickup_datetime": [dt.datetime(2026, (i % 12) + 1, days[i], 10, 30) for i in range(n)],
+            "geometry": [b"\x01\x01\x00\x00\xff\xfe\x80\x99" for _ in range(n)],
+            "address_levels": [[{"value": "USA"}, {"value": "CA"}] for _ in range(n)],
+            "bbox": [{"xmin": -122.4, "xmax": -122.3} for _ in range(n)],
+        }
+    )
+    df.write_parquet(pq_path)
+
+    base = BaselineBundle.from_dataframe(df)
+    res = audit_files_streaming(
+        [pq_path],
+        engine="polars",
+        table_uri=str(pq_path),
+        snapshot_id_or_version="geo-1",
+        baseline=base,
+        max_memory_mb=16,
+    )
+    assert res.receipt.row_count == n
+    assert res.receipt.adjudication_tier == TIER_1_DETERMINISTIC

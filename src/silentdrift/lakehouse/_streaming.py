@@ -36,6 +36,7 @@ from silentdrift.firewall import (
     build_float32_finding,
     collect_float32_stats,
     extract_geo_components,
+    is_nested_or_binary_dtype,
     resolve_columns,
 )
 from silentdrift.lakehouse._uris import is_remote_uri, normalize_target, open_binary_stream, open_pyarrow_parquet
@@ -717,42 +718,68 @@ def audit_files_streaming(
 
             # Exact 7-bin weekday histogram + full-stream bounded Year/Day swap accumulators
             if resolved_cols.date_col and resolved_cols.date_col in batch_df.columns:
-                s_dt = batch_df[resolved_cols.date_col].cast(pl.String).drop_nulls()
-                parsed_dt = s_dt.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
-                if len(parsed_dt) > 0:
-                    dow = parsed_dt.dt.weekday().to_numpy()
-                    weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
+                col_dt = batch_df[resolved_cols.date_col]
+                if not is_nested_or_binary_dtype(col_dt.dtype):
+                    is_native_dt = col_dt.dtype in (pl.Date, pl.Datetime) or isinstance(col_dt.dtype, pl.Datetime)
+                    if is_native_dt:
+                        parsed_dt = col_dt.drop_nulls()
+                        if len(parsed_dt) > 0:
+                            dow = parsed_dt.dt.weekday().to_numpy()
+                            weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
+                            valid_ts_total += len(parsed_dt)
+                            yd_counts_df = (
+                                pl.DataFrame(
+                                    {
+                                        "y": parsed_dt.dt.year().cast(pl.Int32),
+                                        "d": parsed_dt.dt.day().cast(pl.Int32),
+                                    }
+                                )
+                                .filter((pl.col("d") >= 1) & (pl.col("d") <= 31))
+                                .group_by(["y", "d"])
+                                .len()
+                            )
+                        else:
+                            yd_counts_df = None
+                    else:
+                        s_dt = col_dt.cast(pl.String).drop_nulls()
+                        parsed_dt = s_dt.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
+                        if len(parsed_dt) > 0:
+                            dow = parsed_dt.dt.weekday().to_numpy()
+                            weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
+                        iso_s = s_dt.filter(s_dt.str.contains(r"^\d{4}-\d{2}-\d{2}"))
+                        if len(iso_s) > 0:
+                            valid_ts_total += len(iso_s)
+                            yd_counts_df = (
+                                pl.DataFrame(
+                                    {
+                                        "y": iso_s.str.slice(0, 4).cast(pl.Int32),
+                                        "d": iso_s.str.slice(8, 2).cast(pl.Int32),
+                                    }
+                                )
+                                .filter((pl.col("d") >= 1) & (pl.col("d") <= 31))
+                                .group_by(["y", "d"])
+                                .len()
+                            )
+                        else:
+                            yd_counts_df = None
 
-                iso_s = s_dt.filter(s_dt.str.contains(r"^\d{4}-\d{2}-\d{2}"))
-                if len(iso_s) > 0:
-                    valid_ts_total += len(iso_s)
-                    yd_counts_df = (
-                        pl.DataFrame(
-                            {
-                                "y": iso_s.str.slice(0, 4).cast(pl.Int32),
-                                "d": iso_s.str.slice(8, 2).cast(pl.Int32),
-                            }
-                        )
-                        .filter((pl.col("d") >= 1) & (pl.col("d") <= 31))
-                        .group_by(["y", "d"])
-                        .len()
-                    )
-                    for y_val, d_val, cnt_val in yd_counts_df.iter_rows():
-                        y_int = int(y_val)
-                        d_int = int(d_val)
-                        c_int = int(cnt_val)
-                        global_day_counts[d_int] += c_int
-                        arr = year_day_counts.get(y_int)
-                        if arr is None and len(year_day_counts) < MAX_TRACKED_YEARS:
-                            arr = np.zeros(32, dtype=np.int64)
-                            year_day_counts[y_int] = arr
-                        if arr is not None:
-                            arr[d_int] += c_int
+                    if yd_counts_df is not None:
+                        for y_val, d_val, cnt_val in yd_counts_df.iter_rows():
+                            y_int = int(y_val)
+                            d_int = int(d_val)
+                            c_int = int(cnt_val)
+                            global_day_counts[d_int] += c_int
+                            arr = year_day_counts.get(y_int)
+                            if arr is None and len(year_day_counts) < MAX_TRACKED_YEARS:
+                                arr = np.zeros(32, dtype=np.int64)
+                                year_day_counts[y_int] = arr
+                            if arr is not None:
+                                arr[d_int] += c_int
 
-                    if localized_year_day_finding is None:
-                        b_yd = _detect_year_day_swap(batch_df, resolved_cols.date_col)
-                        if b_yd.triggered:
-                            localized_year_day_finding = b_yd
+                        if localized_year_day_finding is None:
+                            b_yd = _detect_year_day_swap(batch_df, resolved_cols.date_col)
+                            if b_yd.triggered:
+                                localized_year_day_finding = b_yd
 
             # Full-stream bounded Geo-entropy accumulators
             extracted_geo = extract_geo_components(
@@ -810,7 +837,7 @@ def audit_files_streaming(
 
             # Bounded O(128) categorical frequency counts
             for col, known_map in bounded_cat_counts.items():
-                if col not in batch_df.columns:
+                if col not in batch_df.columns or is_nested_or_binary_dtype(batch_df[col].dtype):
                     continue
                 non_null = batch_df[col].cast(pl.String).drop_nulls()
                 if len(non_null) == 0:

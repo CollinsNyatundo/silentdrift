@@ -24,6 +24,16 @@ TIER_2_PROBABILISTIC = "TIER_2_PROBABILISTIC"
 TIER_3_HARD_REFUSAL = "TIER_3_HARD_REFUSAL"
 
 
+def is_nested_or_binary_dtype(dtype: pl.DataType) -> bool:
+    """Return True for Parquet nested/binary dtypes (Binary, List, Array, Struct, Object)."""
+    return dtype in (pl.Binary, pl.Object) or isinstance(dtype, (pl.List, pl.Array, pl.Struct))
+
+
+def is_scalar_string_dtype(dtype: pl.DataType) -> bool:
+    """Return True when dtype stores character string values natively."""
+    return dtype in (pl.String, pl.Utf8, pl.Categorical) or isinstance(dtype, pl.Enum)
+
+
 class BatchQuarantinedError(RuntimeError):
     """Raised when a batch is adjudicated as TIER_3_HARD_REFUSAL."""
 
@@ -155,6 +165,13 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
                 cl = c.lower()
                 if exclude_substrings and any(ex in cl for ex in exclude_substrings):
                     continue
+                col_dt = sample[c].dtype
+                if is_nested_or_binary_dtype(col_dt):
+                    continue
+                if col_dt in (pl.Date, pl.Datetime) and r"\d{4}" in value_regex:
+                    return c
+                if not is_scalar_string_dtype(col_dt):
+                    continue
                 s = sample[c].cast(pl.String).drop_nulls()
                 if len(s) > 0:
                     mean_val = s.str.contains(value_regex).mean()
@@ -217,16 +234,26 @@ def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
             affected_rows=0,
         )
 
-    # Check if >=2 columns on the same row equal their own column names (schema-agnostic header detection)
-    if len(df.columns) >= 2:
-        hdr_exprs = [(pl.col(c).cast(pl.String) == c).cast(pl.Int32) for c in df.columns]
+    str_cols = [c for c in df.columns if is_scalar_string_dtype(df[c].dtype)]
+    str_set = set(str_cols)
+
+    # Check if >=2 scalar string columns on the same row equal their own column names
+    if len(str_cols) >= 2:
+        hdr_exprs = [(pl.col(c).cast(pl.String) == c).cast(pl.Int32) for c in str_cols]
         inline_hdrs = int(df.select((pl.sum_horizontal(hdr_exprs) >= 2).sum()).item())
-    else:
-        c0 = df.columns[0]
+    elif len(df.columns) == 1 and len(str_cols) == 1:
+        c0 = str_cols[0]
         inline_hdrs = int((df[c0].cast(pl.String) == c0).sum())
+    else:
+        inline_hdrs = 0
 
     all_null_mask = pl.all_horizontal(
-        [pl.col(c).is_null() | (pl.col(c).cast(pl.String).str.strip_chars() == "") for c in df.columns]
+        [
+            (pl.col(c).is_null() | (pl.col(c).cast(pl.String).str.strip_chars() == ""))
+            if c in str_set
+            else pl.col(c).is_null()
+            for c in df.columns
+        ]
     )
     all_null_cnt = int(df.select(all_null_mask.sum()).item())
 
@@ -261,9 +288,8 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
             summary="Timestamp column absent or batch too small.",
         )
 
-    s = df[date_col].cast(pl.String).drop_nulls()
-    valid = s.filter(s.str.contains(r"^\d{4}-\d{2}-\d{2}"))
-    if len(valid) < 50:
+    col_s = df[date_col]
+    if is_nested_or_binary_dtype(col_s.dtype):
         return DetectorFinding(
             detector="year_day_swap",
             category="STRUCTURAL_HARD",
@@ -271,14 +297,42 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
             triggered=False,
             metric_value=0.0,
             threshold=0.90,
-            summary="Insufficient ISO timestamps to evaluate Year/Day swap.",
+            summary="Timestamp column has non-scalar dtype.",
         )
-
-    years = valid.str.slice(0, 4).cast(pl.Int32)
-    days = valid.str.slice(8, 2).cast(pl.Int32)
+    if col_s.dtype in (pl.Date, pl.Datetime) or isinstance(col_s.dtype, pl.Datetime):
+        non_null_dt = col_s.drop_nulls()
+        if len(non_null_dt) < 50:
+            return DetectorFinding(
+                detector="year_day_swap",
+                category="STRUCTURAL_HARD",
+                severity="PASS",
+                triggered=False,
+                metric_value=0.0,
+                threshold=0.90,
+                summary="Insufficient ISO timestamps to evaluate Year/Day swap.",
+            )
+        years = non_null_dt.dt.year().cast(pl.Int32)
+        days = non_null_dt.dt.day().cast(pl.Int32)
+        valid_len = len(non_null_dt)
+    else:
+        s = col_s.cast(pl.String).drop_nulls()
+        valid = s.filter(s.str.contains(r"^\d{4}-\d{2}-\d{2}"))
+        if len(valid) < 50:
+            return DetectorFinding(
+                detector="year_day_swap",
+                category="STRUCTURAL_HARD",
+                severity="PASS",
+                triggered=False,
+                metric_value=0.0,
+                threshold=0.90,
+                summary="Insufficient ISO timestamps to evaluate Year/Day swap.",
+            )
+        years = valid.str.slice(0, 4).cast(pl.Int32)
+        days = valid.str.slice(8, 2).cast(pl.Int32)
+        valid_len = len(valid)
     n_years = int(years.n_unique())
     day_counts = days.value_counts().sort("count", descending=True)
-    top2_day_share = float(day_counts["count"].head(2).sum()) / float(len(valid))
+    top2_day_share = float(day_counts["count"].head(2).sum()) / float(valid_len)
 
     triggered = n_years >= 15 and top2_day_share >= 0.90
     return DetectorFinding(
@@ -293,7 +347,7 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
             if triggered
             else f"Temporal span on '{date_col}' healthy ({n_years} distinct years, top-2 day share {top2_day_share*100:.1f}%)."
         ),
-        affected_rows=len(valid) if triggered else 0,
+        affected_rows=valid_len if triggered else 0,
     )
 
 
@@ -311,9 +365,17 @@ def _detect_ddmmyy_key_wipe(df: pl.DataFrame, id_col: str | None) -> DetectorFin
         )
 
     n = len(df)
-    s = df[id_col].cast(pl.String)
-    null_or_empty = int((s.is_null() | (s.str.strip_chars() == "")).sum())
-    date_like = int(s.drop_nulls().str.contains(r"^\d{4}-\d{2}-\d{2}$").sum())
+    col_s = df[id_col]
+    if is_nested_or_binary_dtype(col_s.dtype):
+        null_or_empty = int(col_s.is_null().sum())
+        date_like = 0
+    elif col_s.dtype.is_numeric():
+        null_or_empty = int(col_s.is_null().sum())
+        date_like = 0
+    else:
+        s = col_s.cast(pl.String)
+        null_or_empty = int((s.is_null() | (s.str.strip_chars() == "")).sum())
+        date_like = int(s.drop_nulls().str.contains(r"^\d{4}-\d{2}-\d{2}$").sum())
     corrupt_rate = (null_or_empty + date_like) / max(n, 1)
     triggered = (null_or_empty / max(n, 1) >= 0.05) or (date_like > 0)
     return DetectorFinding(
@@ -535,8 +597,22 @@ def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> Detect
             summary="Batch too small (<500 rows) or timestamp column absent.",
         )
 
-    s = df[date_col].cast(pl.String).drop_nulls()
-    parsed = s.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
+    col_s = df[date_col]
+    if is_nested_or_binary_dtype(col_s.dtype):
+        return DetectorFinding(
+            detector="weekday_uniformity",
+            category="STATISTICAL_SYNTHETIC",
+            severity="PASS",
+            triggered=False,
+            metric_value=0.0,
+            threshold=0.022,
+            summary="Timestamp column has non-scalar dtype.",
+        )
+    if col_s.dtype in (pl.Date, pl.Datetime) or isinstance(col_s.dtype, pl.Datetime):
+        parsed = col_s.drop_nulls()
+    else:
+        s = col_s.cast(pl.String).drop_nulls()
+        parsed = s.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
     if len(parsed) < 500:
         return DetectorFinding(
             detector="weekday_uniformity",
@@ -579,7 +655,7 @@ def extract_geo_components(
 ) -> tuple[str, pl.DataFrame] | None:
     """Extract normalized (street, city, state, zip) frame from concatenated or separated geo columns."""
     source_label = address_col or f"{city_col}/{zip_col}"
-    if address_col and address_col in df.columns:
+    if address_col and address_col in df.columns and not is_nested_or_binary_dtype(df[address_col].dtype):
         geo = (
             df.select(pl.col(address_col).cast(pl.String).alias("addr"))
             .drop_nulls()
@@ -596,18 +672,25 @@ def extract_geo_components(
             .drop_nulls(subset=["city", "state", "zip"])
         )
         return source_label, geo
-    if city_col and zip_col and city_col in df.columns and zip_col in df.columns:
+    if (
+        city_col
+        and zip_col
+        and city_col in df.columns
+        and zip_col in df.columns
+        and not is_nested_or_binary_dtype(df[city_col].dtype)
+        and not is_nested_or_binary_dtype(df[zip_col].dtype)
+    ):
         select_exprs = [
             pl.col(city_col).cast(pl.String).str.strip_chars().alias("city"),
             (
                 pl.col(state_col).cast(pl.String).str.strip_chars().alias("state")
-                if state_col and state_col in df.columns
+                if state_col and state_col in df.columns and not is_nested_or_binary_dtype(df[state_col].dtype)
                 else pl.lit("NA").alias("state")
             ),
             pl.col(zip_col).cast(pl.String).str.strip_chars().alias("zip"),
             (
                 pl.col(street_col).cast(pl.String).str.strip_chars().alias("street")
-                if street_col and street_col in df.columns
+                if street_col and street_col in df.columns and not is_nested_or_binary_dtype(df[street_col].dtype)
                 else pl.lit(None, dtype=pl.String).alias("street")
             ),
         ]

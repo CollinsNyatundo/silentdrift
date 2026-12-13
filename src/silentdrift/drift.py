@@ -89,6 +89,10 @@ def evaluate_baseline_drift(
     for col, ref_cat in baseline.categorical_columns.items():
         if col not in df.columns:
             continue
+        from silentdrift.firewall import is_nested_or_binary_dtype
+
+        if is_nested_or_binary_dtype(df[col].dtype):
+            continue
         if ref_cat.other_share > 0.50:
             skipped_high_card += 1
             continue

@@ -119,6 +119,10 @@ class BaselineBundle:
                     is_constant=is_constant,
                 )
             else:
+                from silentdrift.firewall import is_nested_or_binary_dtype
+
+                if is_nested_or_binary_dtype(series.dtype):
+                    continue
                 non_null = series.cast(pl.String).drop_nulls()
                 total_non_null = len(non_null)
                 if total_non_null == 0:

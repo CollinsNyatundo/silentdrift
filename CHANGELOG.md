@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.1.2] - 2026-12-13
+### Fixed & Optimized
+- **Nested & Binary Parquet Schema Safety (`firewall.py`, `_streaming.py`, `baseline.py`, `drift.py`):**
+  - Added `is_nested_or_binary_dtype()` and `is_scalar_string_dtype()` guards across `_detect_inline_headers_and_null_bursts()`, `resolve_columns()`, `extract_geo_components()`, `BaselineBundle.from_dataframe()`, and `evaluate_baseline_drift()` so GeoParquet (`Binary` WKB, `List(Struct)`, `Struct`) and raw-byte Parquet tables (e.g. Overture Maps `s3://`, ClickBench `hits`) audit cleanly without `InvalidOperationError` or `ComputeError: invalid utf8`.
+  - Added native `pl.Date` / `pl.Datetime` and numeric `id_col` fast paths avoiding redundant per-row `.cast(pl.String)` allocations across 20M–100M+ row Parquet streams.
+
 ## [1.1.1] - 2026-12-13
 ### Refined
 - **Macro-Scale IEEE-754 Float32 ULP Quantization Detector (`firewall.py`, `_streaming.py`):**
