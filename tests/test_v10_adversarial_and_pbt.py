@@ -223,3 +223,29 @@ def test_firewall_hypothesis_pbt_determinism_and_no_crash(
     assert r_a.structural_hard_hits == r_b.structural_hard_hits
     assert r_a.adjudication_tier in {TIER_1_DETERMINISTIC, TIER_3_HARD_REFUSAL} or r_a.tainted
     assert len(r_a.receipt_sha256) == 64
+
+
+def test_cross_platform_crlf_utf8_bom_and_unicode_paths(tmp_path: Path) -> None:
+    """Verify Windows CRLF line endings, UTF-8 BOM headers, and non-ASCII Unicode paths work on every OS."""
+    uni_dir = tmp_path / "résumé_2026_€"
+    uni_dir.mkdir(parents=True)
+
+    lines = ["ID,DATE,PRICE"] + [f"{i},2026-06-{(i % 28) + 1:02d},19.99" for i in range(1, 51)]
+    crlf_bytes = ("\r\n".join(lines) + "\r\n").encode("utf-8")
+
+    crlf_path = uni_dir / "ledger_日本語_crlf.csv"
+    crlf_path.write_bytes(crlf_bytes)
+
+    bom_path = uni_dir / "ledger_bom.csv"
+    bom_path.write_bytes(b"\xef\xbb\xbf" + crlf_bytes)
+
+    fw = SilentDriftFirewall()
+    rec_crlf = fw.evaluate_csv_bytes(crlf_path.read_bytes(), crlf_path.name)
+    rec_bom = fw.evaluate_csv_bytes(bom_path.read_bytes(), bom_path.name)
+
+    assert rec_crlf.row_count == 50
+    assert rec_crlf.adjudication_tier == TIER_1_DETERMINISTIC
+    assert rec_bom.row_count == 50
+    assert rec_bom.resolved_columns.get("id_col") == "ID"
+    assert rec_bom.adjudication_tier == TIER_1_DETERMINISTIC
+
