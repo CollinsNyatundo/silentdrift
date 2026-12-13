@@ -380,3 +380,24 @@ def test_cli_validate_streaming_with_registry_rules(tmp_path: Path) -> None:
     rc = cli_main(["validate", str(neg_csv), "--max-memory-mb", "16", "--registry", str(reg_path)])
     assert rc == EXIT_OK
 
+
+def test_csv_byte_chunked_streaming_preserves_quoted_multiline_boundaries(tmp_path: Path) -> None:
+    """Byte-chunked CSV streaming must split strictly outside quoted newlines and match total row count."""
+    quoted_csv = tmp_path / "quoted_multiline.csv"
+    header = "ID,DATE,PRICE,NOTE\n"
+    # Exceed 512 KB chunk_target with quoted multiline cells spanning boundary
+    row_tpl = '{i},2026-06-15,19.99,"Line A for row {i}\nLine B ""quoted"" for row {i}"\n'
+    rows = [row_tpl.format(i=i) for i in range(1, 14_001)]
+    quoted_csv.write_bytes((header + "".join(rows)).encode("utf-8"))
+    assert quoted_csv.stat().st_size > 700_000
+
+    res = audit_files_streaming(
+        [quoted_csv],
+        engine="polars",
+        table_uri=str(quoted_csv),
+        snapshot_id_or_version="file",
+        max_memory_mb=2,
+    )
+    assert res.receipt.row_count == 14_000
+    assert res.receipt.adjudication_tier == TIER_1_DETERMINISTIC
+

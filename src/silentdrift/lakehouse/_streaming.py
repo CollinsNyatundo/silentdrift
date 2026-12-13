@@ -104,6 +104,64 @@ def _iter_lazy_batches(lf: pl.LazyFrame, batch_size: int) -> Iterator[pl.DataFra
             yield chunk
 
 
+def _iter_csv_byte_chunks(file_path: Path, max_memory_mb: int) -> Iterator[pl.DataFrame]:
+    """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead."""
+    budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
+    chunk_target = max(512 * 1024, min(4 * 1024 * 1024, budget_bytes))
+
+    with file_path.open("rb") as fh:
+        header_line = fh.readline()
+        if not header_line:
+            return
+        header_norm = header_line.rstrip(b"\r\n") + b"\n"
+
+        buf = b""
+        while True:
+            raw = fh.read(chunk_target)
+            if not raw:
+                if buf.strip():
+                    df = pl.read_csv(
+                        header_norm + buf,
+                        infer_schema=False,
+                        ignore_errors=False,
+                        null_values=["", "NULL", "null", "NaN"],
+                    )
+                    if len(df) > 0:
+                        yield df
+                break
+
+            buf += raw
+            split_pos = -1
+            search_end = len(buf)
+            while search_end > 0:
+                nl_idx = buf.rfind(b"\n", 0, search_end)
+                if nl_idx == -1:
+                    break
+                if buf.count(b'"', 0, nl_idx) % 2 == 0:
+                    split_pos = nl_idx + 1
+                    break
+                search_end = nl_idx
+
+            if split_pos == -1:
+                if len(buf) > budget_bytes * 2:
+                    raise MemoryBudgetExceededError(
+                        f"CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                    )
+                continue
+
+            slice_bytes = buf[:split_pos]
+            buf = buf[split_pos:]
+            if slice_bytes.strip():
+                df = pl.read_csv(
+                    header_norm + slice_bytes,
+                    infer_schema=False,
+                    ignore_errors=False,
+                    null_values=["", "NULL", "null", "NaN"],
+                )
+                if len(df) > 0:
+                    yield df
+
+
 def _iter_file_batches(
     file_path: Path,
     max_memory_mb: int,
@@ -141,15 +199,8 @@ def _iter_file_batches(
         ignore_errors=False,
         null_values=["", "NULL", "null", "NaN"],
     )
-    batch_size = _derive_batch_size_from_sample(sample_csv, max_memory_mb=max_memory_mb)
-    lf_csv = pl.scan_csv(
-        str(file_path),
-        infer_schema=False,
-        ignore_errors=False,
-        null_values=["", "NULL", "null", "NaN"],
-        low_memory=True,
-    )
-    return sample_csv, _iter_lazy_batches(lf_csv, batch_size)
+    _derive_batch_size_from_sample(sample_csv, max_memory_mb=max_memory_mb)
+    return sample_csv, _iter_csv_byte_chunks(file_path, max_memory_mb=max_memory_mb)
 
 
 def audit_parquet_files(

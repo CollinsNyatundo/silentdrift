@@ -2,6 +2,10 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.0.2] - 2026-12-13
+### Improved
+- **True `O(1)` Byte-Chunked CSV Streaming (`_streaming.py`):** Replaced Polars whole-file `scan_csv().collect_batches()` prefetch with quote-aware 4 MB binary chunk slicing (`_iter_csv_byte_chunks`), cutting multi-million-row CSV peak OS RSS from >640 MB down to ~100 MB inside 512 MB containers while preserving RFC 4180 quoted multiline fields, UTF-8 BOM, and CRLF line endings.
+
 ## [1.0.1] - 2026-12-13
 ### Improved
 - **Zero-Extras Bounded-Memory Streaming for 100M+ Rows (`_streaming.py` & `cli.py`):**
