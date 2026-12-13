@@ -1,9 +1,10 @@
 """Execute Rung 1: Extract golden ledger from Sale_2019.bak and run Chaos Benchmark."""
 
 from pathlib import Path
+
 from silentdrift.bak_extractor import extract_sale_2019_bak
-from silentdrift.mutator import generate_chaos_suite
 from silentdrift.chaos_benchmark import run_chaos_benchmark
+from silentdrift.mutator import generate_chaos_suite
 
 
 def main() -> None:

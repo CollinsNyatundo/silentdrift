@@ -12,9 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-import polars as pl
-
-from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
+from silentdrift.firewall import SilentDriftFirewall
 
 
 def main() -> int:

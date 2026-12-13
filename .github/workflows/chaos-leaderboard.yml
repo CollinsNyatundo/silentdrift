@@ -1,0 +1,81 @@
+name: Weekly Engine Correctness Leaderboard
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark-engine:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: duckdb
+            pkg: duckdb
+          - engine: polars
+            pkg: ""
+          - engine: pandas
+            pkg: pandas
+          - engine: datafusion
+            pkg: "datafusion pyarrow"
+          - engine: sqlite
+            pkg: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install isolated pure-Python core + single target engine
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          if [ -n "${{ matrix.pkg }}" ]; then
+            pip install ${{ matrix.pkg }}
+          fi
+      - name: Run isolated chaos benchmark for ${{ matrix.engine }}
+        run: |
+          mkdir -p artifacts
+          silentdrift benchmark \
+            --engine ${{ matrix.engine }} \
+            --rows 25000 \
+            --out-scorecard artifacts/${{ matrix.engine }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.engine }}
+          path: artifacts/${{ matrix.engine }}.json
+
+  publish:
+    needs: benchmark-engine
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloaded-artifacts
+          merge-multiple: true
+      - name: Validate & aggregate engine scorecards
+        run: |
+          python scripts/aggregate_leaderboard.py downloaded-artifacts \
+            --out benchmarks/leaderboard_latest.json \
+            --copy-to web/data/leaderboard_latest.json
+      - name: Commit updated leaderboard if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add benchmarks/leaderboard_latest.json web/data/leaderboard_latest.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(leaderboard): update weekly 5-engine correctness scorecard"
+            git push
+          fi

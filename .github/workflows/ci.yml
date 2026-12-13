@@ -26,7 +26,7 @@ jobs:
         run: |
           python -m coverage run --branch --source=src/silentdrift -m pytest -v
           python -m coverage report -m \
-            --include="src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py" \
+            --include="src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py,src/silentdrift/lakehouse/_streaming.py,src/silentdrift/lakehouse/iceberg_gate.py,src/silentdrift/lakehouse/delta_gate.py" \
             --fail-under=85
       - name: Verify CLI entrypoint
         run: silentdrift --version

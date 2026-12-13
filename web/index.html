@@ -65,7 +65,7 @@
       <h2>DuckDB vs. Polars vs. Pandas (185,950-Row Empirical Chaos Suite)</h2>
       <div style="overflow-x:auto;">
         <table>
-          <thead>
+          <thead id="matrix-head">
             <tr>
               <th>Pathology</th>
               <th>DuckDB</th>
@@ -128,19 +128,31 @@
     });
 
     async function render() {
+      const loadScorecard = async () => {
+        const res = await fetch("./data/leaderboard_latest.json");
+        if (res.ok) return res.json();
+        return fetch("./data/latest_scorecard.json").then(r => r.json());
+      };
       const [sc, bak, receipts] = await Promise.all([
-        fetch("./data/latest_scorecard.json").then(r => r.json()),
+        loadScorecard(),
         fetch("./data/bak_forensic_report.json").then(r => r.json()),
         fetch("./data/sample_receipts.json").then(r => r.json())
       ]);
 
-      // 1. KPI Strip
+      const engines = Object.keys(sc.engine_summary);
+
+      // 1. KPI Strip (dynamic across all engines in leaderboard)
       const kpis = [
-        { label: "Audited Records", val: sc.ground_truth.clean_rows.toLocaleString(), sub: "Exact Decimal: $" + sc.ground_truth.exact_decimal_revenue_usd },
-        { label: "DuckDB Silent Failure", val: Math.round(sc.engine_summary.DuckDB.silent_failure_rate * 100) + "%", sub: sc.engine_summary.DuckDB.silent_corruptions + "/5 pathologies accepted silently" },
-        { label: "Polars Silent Failure", val: Math.round(sc.engine_summary.Polars.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Polars.loud_refusals + "/5 caught loudly (inline headers)" },
-        { label: "Pandas Silent Failure", val: Math.round(sc.engine_summary.Pandas.silent_failure_rate * 100) + "%", sub: sc.engine_summary.Pandas.silent_corruptions + "/5 pathologies accepted silently" }
+        { label: "Audited Records", val: sc.ground_truth.clean_rows.toLocaleString(), sub: "Exact Decimal: $" + sc.ground_truth.exact_decimal_revenue_usd }
       ];
+      engines.forEach(eng => {
+        const st = sc.engine_summary[eng];
+        kpis.push({
+          label: eng + " Silent Failure",
+          val: Math.round(st.silent_failure_rate * 100) + "%",
+          sub: st.silent_corruptions + "/" + st.pathologies_tested + " accepted silently (" + st.loud_refusals + " loud)"
+        });
+      });
       const strip = document.getElementById("kpi-strip");
       kpis.forEach(k => {
         const card = createEl("div", "card");
@@ -150,12 +162,20 @@
         strip.appendChild(card);
       });
 
-      // 2. Chaos Matrix
+      // 2. Chaos Matrix (dynamic columns)
+      const thead = document.getElementById("matrix-head");
+      thead.innerHTML = "";
+      const headRow = createEl("tr");
+      headRow.appendChild(createEl("th", "", "Pathology"));
+      engines.forEach(eng => headRow.appendChild(createEl("th", "", eng)));
+      headRow.appendChild(createEl("th", "", "SilentDrift Firewall"));
+      thead.appendChild(headRow);
+
       const tbody = document.getElementById("matrix-body");
       Object.keys(PATHOLOGY_LABELS).forEach(pkey => {
         const tr = createEl("tr");
         tr.appendChild(createEl("td", "", PATHOLOGY_LABELS[pkey].name));
-        ["DuckDB", "Polars", "Pandas"].forEach(eng => {
+        engines.forEach(eng => {
           const cell = sc.matrix.find(r => r.engine === eng && r.pathology === pkey);
           const td = createEl("td");
           if (cell) {

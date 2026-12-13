@@ -114,11 +114,18 @@ def main(argv: list[str] | None = None) -> int:
     p_ext.add_argument("--out-parquet", type=Path, default=Path("data/golden_sales_2019.parquet"))
     p_ext.add_argument("--out-report", type=Path, default=Path("benchmarks/bak_forensic_report.json"))
 
-    p_bench = sub.add_parser("benchmark", help="Run DuckDB vs Polars vs Pandas Silent-Corruption Chaos Benchmark")
+    p_bench = sub.add_parser("benchmark", help="Run Cross-Engine Silent-Corruption Chaos Benchmark")
     p_bench.add_argument("--golden", type=Path, default=None, help="Optional golden Parquet path; uses built-in 25k ledger if omitted")
     p_bench.add_argument("--mutated-dir", type=Path, default=Path("data/mutated"))
     p_bench.add_argument("--out-scorecard", type=Path, default=Path("benchmarks/latest_scorecard.json"))
     p_bench.add_argument("--rows", type=int, default=25000)
+    p_bench.add_argument(
+        "--engine",
+        type=str,
+        default="legacy",
+        choices=["legacy", "all", "duckdb", "polars", "pandas", "datafusion", "sqlite"],
+        help="Target engine(s): legacy (duckdb,polars,pandas), all (5 engines), or single isolated engine",
+    )
 
     p_val = sub.add_parser("validate", help="Evaluate any CSV or Parquet file through the O(N) Data-Forensics Firewall")
     p_val.add_argument("csv_path", type=Path)
@@ -158,9 +165,16 @@ def main(argv: list[str] | None = None) -> int:
     p_gate_ice = gate_sub.add_parser("iceberg", help="Audit staged Apache Iceberg snapshot added_data_files")
     p_gate_ice.add_argument("table_identifier", type=str)
     p_gate_ice.add_argument("--catalog-config", type=Path, required=True)
+    p_gate_ice.add_argument("--snapshot-id", type=int, default=None)
+    p_gate_ice.add_argument("--branch", type=str, default=None)
+    p_gate_ice.add_argument("--max-memory-mb", type=int, default=1024)
+    _add_validation_flags(p_gate_ice)
+
     p_gate_delta = gate_sub.add_parser("delta", help="Audit Delta Lake commit version Add actions")
     p_gate_delta.add_argument("table_uri", type=str)
     p_gate_delta.add_argument("--version", type=int, required=True)
+    p_gate_delta.add_argument("--max-memory-mb", type=int, default=1024)
+    _add_validation_flags(p_gate_delta)
 
     p_pk = sub.add_parser("recover-keys", help="Run 3-tier formal primary-key recovery on DDMMYY-corrupted CSV")
     p_pk.add_argument("csv_path", type=Path)
@@ -189,8 +203,19 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.cmd == "benchmark":
-        if _require_extra("duckdb", "benchmark") is None or _require_extra("pandas", "benchmark") is None:
-            return EXIT_CONFIG_MISSING_EXTRA
+        engine_arg = args.engine
+        if engine_arg == "legacy":
+            target_engines: tuple[str, ...] = ("duckdb", "polars", "pandas")
+        elif engine_arg == "all":
+            target_engines = ("duckdb", "polars", "pandas", "datafusion", "sqlite")
+        else:
+            target_engines = (engine_arg,)
+
+        for eng in target_engines:
+            if eng in ("duckdb", "pandas", "datafusion"):
+                if _require_extra(eng, "benchmark") is None:
+                    return EXIT_CONFIG_MISSING_EXTRA
+
         from silentdrift.chaos_benchmark import run_chaos_benchmark
 
         if args.golden is not None and args.golden.exists():
@@ -198,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             df = _build_builtin_golden(rows=args.rows)
         mutated = generate_chaos_suite(df, args.mutated_dir, sample_rows=args.rows, seed=42)
-        sc = run_chaos_benchmark(mutated, out_scorecard_json=args.out_scorecard)
+        sc = run_chaos_benchmark(mutated, out_scorecard_json=args.out_scorecard, engines=target_engines)
         print(json.dumps(sc["engine_summary"], indent=2))
         return EXIT_OK
 
@@ -240,16 +265,79 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK if result.ok else EXIT_HARD_REFUSAL
 
     if args.cmd == "gate":
+        policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
+        if args.strict_taint and not policy.strict_taint:
+            policy = FirewallPolicy(
+                enable_benford=policy.enable_benford,
+                block_float32=policy.block_float32,
+                strict_taint=True,
+                wasserstein_threshold=policy.wasserstein_threshold,
+                psi_threshold=policy.psi_threshold,
+                tvd_threshold=policy.tvd_threshold,
+                benford_mad_threshold=policy.benford_mad_threshold,
+            )
+        baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
+        sign_key = args.sign_key
+        if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):
+            sign_key = Path(os.environ["SILENTDRIFT_SIGNING_KEY_PATH"])
+        sign_key_env = os.getenv("SILENTDRIFT_SIGNING_KEY_PEM")
+        resolved_sign_key: Path | str | None = sign_key if sign_key is not None else sign_key_env
+        if resolved_sign_key is not None:
+            if _require_extra("cryptography", "crypto") is None or _require_extra("rfc8785", "crypto") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+
         if args.gate_cmd == "iceberg":
-            if _require_extra("pyiceberg", "iceberg") is None:
+            if _require_extra("pyiceberg", "iceberg") is None or _require_extra("pyarrow", "iceberg") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
-            print("Apache Iceberg gate ships in SilentDrift v0.6.0.", file=sys.stderr)
-            return EXIT_CONFIG_MISSING_EXTRA
-        if args.gate_cmd == "delta":
-            if _require_extra("deltalake", "delta") is None:
+            from silentdrift.lakehouse.iceberg_gate import audit_iceberg_snapshot
+
+            catalog_cfg = json.loads(args.catalog_config.read_text(encoding="utf-8"))
+            gate_res = audit_iceberg_snapshot(
+                catalog_cfg,
+                args.table_identifier,
+                snapshot_id=args.snapshot_id,
+                branch=args.branch,
+                policy=policy,
+                baseline=baseline,
+                sign_key_pem=resolved_sign_key,
+                max_memory_mb=args.max_memory_mb,
+            )
+        elif args.gate_cmd == "delta":
+            if _require_extra("deltalake", "delta") is None or _require_extra("pyarrow", "delta") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
-            print("Delta Lake gate ships in SilentDrift v0.6.0.", file=sys.stderr)
-            return EXIT_CONFIG_MISSING_EXTRA
+            from silentdrift.lakehouse.delta_gate import audit_delta_version
+
+            gate_res = audit_delta_version(
+                args.table_uri,
+                args.version,
+                policy=policy,
+                baseline=baseline,
+                sign_key_pem=resolved_sign_key,
+                max_memory_mb=args.max_memory_mb,
+            )
+        else:
+            return EXIT_RUNTIME_ERROR
+
+        out_payload: dict[str, Any] = {
+            "receipt": gate_res.receipt.to_dict(),
+            "audited_files": gate_res.audited_files,
+            "skipped_delete_files": gate_res.skipped_delete_files,
+            "metadata": gate_res.metadata,
+        }
+        if gate_res.attestation is not None:
+            if args.out_attestation is not None:
+                gate_res.attestation.to_json(args.out_attestation)
+            out_payload["attestation"] = gate_res.attestation.to_dict()
+        if args.out_metadata is not None:
+            args.out_metadata.parent.mkdir(parents=True, exist_ok=True)
+            args.out_metadata.write_text(json.dumps(gate_res.metadata, indent=2), encoding="utf-8")
+
+        print(json.dumps(out_payload, indent=2))
+        if gate_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
+            return EXIT_HARD_REFUSAL
+        if args.taint_exit_code and gate_res.receipt.tainted:
+            return int(args.taint_exit_code)
+        return EXIT_OK
 
     if args.cmd in ("validate", "ci-gate"):
         policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()

@@ -2,6 +2,14 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.6.0] - 2026-12-13
+### Added
+- **Append-Only Lakehouse Incremental Diff Gates (`silentdrift.lakehouse`, `silentdrift gate iceberg`, `silentdrift gate delta`):**
+  - **Byte-Capped Parquet Streaming (`_streaming.py`):** Dynamically derives `batch_size` from Parquet footer byte-per-row metadata with a `0.25x` Arrow expansion safety factor against `--max-memory-mb`, raising `MemoryBudgetExceededError` on oversized rows, combining exact additive counters + `<= 128` baseline-bounded categorical counts + deterministic reservoir sampling (`K = 10,000`, `seed = 42`).
+  - **Apache Iceberg Gate (`silentdrift[iceberg]`):** Read-only `audit_iceberg_snapshot()` inspecting only `added_data_files` introduced by a target snapshot or staged branch (`table.inspect.entries(snapshot_id=...)`), logging/skipping delete files, and emitting committed-bytes DSSE v1.0 attestations.
+  - **Delta Lake Gate (`silentdrift[delta]`):** Synchronous pre-write refusal gate `gate_delta_write()` (returning `FirewallReceipt` only) plus `audit_delta_version()` parsing `_delta_log/{version:020d}.json` directly for incremental `add` and `remove` actions (never full-table snapshots).
+- **Isolated 5-Engine Chaos Benchmark & Weekly Correctness Leaderboard:** Refactored `chaos_benchmark.py` for lazy per-engine imports (zero `pandas` in DuckDB runner, new `DataFusion` and `SQLite` runners, `--engine` CLI flag), added `scripts/aggregate_leaderboard.py`, `.github/workflows/chaos-leaderboard.yml` (least-privilege matrix + schema-validating publish job), and dynamic 5-engine rendering in `web/index.html`.
+
 ## [0.5.0] - 2026-12-10
 ### Added
 - **Pure-Python Core Dependency Reduction (`pyproject.toml`):** Base `silentdrift` (`py3-none-any.whl`) now requires only `polars` and `numpy`, moving optional runtimes into lazy extras (`[crypto]`, `[iceberg]`, `[delta]`, `[mlflow]`, `[server]`, `[benchmark]`, `[all]`, `[dev]`). Missing extras exit with code `78` (`EX_CONFIG`) and print the exact `pip install "silentdrift[<extra>]"` command.
