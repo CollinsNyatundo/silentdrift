@@ -35,6 +35,21 @@ Grounded in our raw binary MTF/MDF autopsy of a real 30.49 MB SQL Server 2022 ba
 
 Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](benchmarks/latest_scorecard.json).
 
+### 20M–100M+ Row Real-World Scale Certification (`v1.1.2`–`v1.1.3`, 2-vCPU Linux)
+
+| Dataset / Workload | Rows Audited | Size / Format | Wall Time | Throughput | Outcome |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **UK HM Land Registry (`pp-complete.csv`)** | 31,791,593 | 5,299.64 MB CSV (`--max-memory-mb 64`) | 265.29s | 119,837 rows/s | `TIER_1_DETERMINISTIC` (`209.9 MB` RSS, 0 FP) |
+| **NYC TLC FHVHV (`2024-01`)** | 19,663,930 | 450.86 MB Parquet (`--max-memory-mb 64`) | 17.10s | 1,149,937 rows/s | `TIER_1_DETERMINISTIC` (`321.1 MB` RSS, 0 FP) |
+| **Overture Maps (`s3://` live `anon=True`)** | 22,237,029 | 1,149.99 MB GeoParquet (`List`/`Struct`/`Binary`) | 390.80s | 56,901 rows/s | `TIER_1_DETERMINISTIC` (0 FP, 0 crashes) |
+| **NYC TLC FHVHV 5-Month Stream (`2024-01..05`)** | 100,741,442 | 2,305.86 MB Parquet (`max_memory_mb=64`) | 129.50s | 777,926 rows/s | `TIER_1_DETERMINISTIC` (`346.0 MB` RSS, 0 FP) |
+| **NYC FHVHV Jan Baseline vs. May Drift** | 20,704,538 | 44.8 KB `BaselineBundle` vs. May Parquet | 29.69s | 697,357 rows/s | `TIER_2_PROBABILISTIC` (`wasserstein_1d=0.3312`) |
+| **100.7M Stream + ~95M Needle Injections** | 100,741,442 | `0.5%` `year_day_swap` + macro `float32` @ ~95M | 124.78s | 807,353 rows/s | `TIER_3_HARD_REFUSAL` (100% dual detection) |
+| **ClickBench (`hits_0..hits_19`)** | 20,000,000 | 2,585.86 MB Parquet (105 cols, 28 `Binary`) | 59.98s | 333,445 rows/s | `TIER_1_DETERMINISTIC` (0 FP) |
+| **Fannie Mae Loan Performance (`2000Q1+`)** | 20,526,001 | 188.24 MB Parquet (108 cols, 26-yr `YYYY-MM-01`) | 69.24s | 296,447 rows/s | `TIER_1_DETERMINISTIC` (`664.0 MB` `VmHWM`, 0 FP) |
+
+Full measured JSON report: [`benchmarks/scale_20m_100m_report.json`](benchmarks/scale_20m_100m_report.json).
+
 ---
 
 ## Architecture
