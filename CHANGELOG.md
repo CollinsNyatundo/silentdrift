@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.0.1] - 2026-12-13
+### Improved
+- **Zero-Extras Bounded-Memory Streaming for 100M+ Rows (`_streaming.py` & `cli.py`):**
+  - Refactored `audit_files_streaming()` (and `audit_parquet_files()`) to stream both `.parquet` and `.csv` cleanly with **zero `pyarrow` dependency** via Polars (`scan_parquet(..., low_memory=True, parallel="none", cache=False)` / `scan_csv(..., infer_schema=False, low_memory=True)` + `collect_batches`), while retaining the zero-prefetch `pyarrow.parquet` fast path when installed.
+  - Added `--max-memory-mb` to `silentdrift validate` and `silentdrift ci-gate` (auto-enabled at `256 MB` for files `>= 64 MB` on disk), preserving exact `FirewallReceipt`, `--registry`, DSSE `--sign-key`, `--out-attestation`, `--out-metadata`, and exit code (`0`/`1`/`2`) contracts.
+
 ## [1.0.0] - 2026-12-13
 ### Stabilized (SemVer 1.0.0 Contract Freeze)
 - **Frozen Public Python API & CLI Exit-Code Contract:** Locked `silentdrift.__all__` (including PEP 562 lazy crypto exports), CLI exit codes (`0` = pass/warn, `1` = runtime error, `2` = `TIER_3_HARD_REFUSAL`, `3` = opt-in `--taint-exit-code`, `78` = missing optional extra), `FirewallPolicy.policy_hash()`, `FirewallReceipt` v1.0 schema, `DSSEAttestation` v1.0 (`application/vnd.silentdrift.attestation+json;v=1`), `BaselineBundle` v1.0 schema, and `LakehouseGateResult` (`tests/test_v10_contract_freeze.py`).

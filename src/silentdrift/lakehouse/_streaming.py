@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import datetime
+import importlib
 import math
 import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Iterator, Sequence
+
+if TYPE_CHECKING:
+    from silentdrift.registry import PathologyRegistry
 
 import numpy as np
 import polars as pl
@@ -72,6 +76,82 @@ def _derive_batch_size(pf: Any, max_memory_mb: int) -> int:
     return max(1, min(100_000, int(budget_bytes // avg_row_bytes)))
 
 
+def _derive_batch_size_from_sample(sample_df: pl.DataFrame, max_memory_mb: int) -> int:
+    """Compute byte-capped batch_size from a small Polars head sample without requiring PyArrow."""
+    budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
+    if len(sample_df) == 0:
+        return 10_000
+    avg_row_bytes = max(float(sample_df.estimated_size("b")) / len(sample_df), 1.0)
+    if avg_row_bytes > budget_bytes:
+        raise MemoryBudgetExceededError(
+            f"Estimated single-row size ({avg_row_bytes:,.0f} bytes) exceeds "
+            f"safe batch budget ({budget_bytes:,d} bytes for max_memory_mb={max_memory_mb})."
+        )
+    return max(1, min(100_000, int(budget_bytes // avg_row_bytes)))
+
+
+def _iter_lazy_batches(lf: pl.LazyFrame, batch_size: int) -> Iterator[pl.DataFrame]:
+    """Iterate bounded Polars batches across Polars >=1.0.0 without full materialization."""
+    if hasattr(lf, "collect_batches"):
+        for batch in lf.collect_batches(chunk_size=batch_size, engine="streaming"):
+            if len(batch) > 0:
+                yield batch
+        return
+    total = int(lf.select(pl.len()).collect().item())
+    for offset in range(0, total, batch_size):
+        chunk = lf.slice(offset, batch_size).collect()
+        if len(chunk) > 0:
+            yield chunk
+
+
+def _iter_file_batches(
+    file_path: Path,
+    max_memory_mb: int,
+) -> tuple[pl.DataFrame | None, Iterator[pl.DataFrame]]:
+    """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV."""
+    if file_path.suffix.lower() == ".parquet":
+        try:
+            pq = importlib.import_module("pyarrow.parquet")
+        except ImportError:
+            lf_pq = pl.scan_parquet(
+                str(file_path),
+                low_memory=True,
+                parallel="none",
+                cache=False,
+            )
+            sample_df = lf_pq.head(1000).collect()
+            batch_size = _derive_batch_size_from_sample(sample_df, max_memory_mb=max_memory_mb)
+            return sample_df, _iter_lazy_batches(lf_pq, batch_size)
+
+        pf = pq.ParquetFile(str(file_path))
+        batch_size = _derive_batch_size(pf, max_memory_mb=max_memory_mb)
+
+        def _pyarrow_iter() -> Iterator[pl.DataFrame]:
+            for rb in pf.iter_batches(batch_size=batch_size):
+                batch_df = pl.from_arrow(rb)
+                if isinstance(batch_df, pl.DataFrame) and len(batch_df) > 0:
+                    yield batch_df
+
+        return None, _pyarrow_iter()
+
+    sample_csv = pl.read_csv(
+        str(file_path),
+        n_rows=1000,
+        infer_schema=False,
+        ignore_errors=False,
+        null_values=["", "NULL", "null", "NaN"],
+    )
+    batch_size = _derive_batch_size_from_sample(sample_csv, max_memory_mb=max_memory_mb)
+    lf_csv = pl.scan_csv(
+        str(file_path),
+        infer_schema=False,
+        ignore_errors=False,
+        null_values=["", "NULL", "null", "NaN"],
+        low_memory=True,
+    )
+    return sample_csv, _iter_lazy_batches(lf_csv, batch_size)
+
+
 def audit_parquet_files(
     file_paths: Sequence[Path],
     *,
@@ -87,17 +167,45 @@ def audit_parquet_files(
     column_mapping: ColumnMapping | None = None,
 ) -> LakehouseGateResult:
     """Stream committed Parquet files in byte-capped batches using additive counters + bounded reservoir."""
-    try:
-        import pyarrow.parquet as pq
-    except ImportError as exc:
-        raise ImportError(
-            "Missing optional dependency 'pyarrow'. "
-            'Install with: pip install "silentdrift[iceberg]" or "silentdrift[delta]"'
-        ) from exc
+    return audit_files_streaming(
+        file_paths,
+        engine=engine,
+        table_uri=table_uri,
+        snapshot_id_or_version=snapshot_id_or_version,
+        policy=policy,
+        baseline=baseline,
+        sign_key_pem=sign_key_pem,
+        max_memory_mb=max_memory_mb,
+        skipped_delete_files=skipped_delete_files,
+        base_dir=base_dir,
+        column_mapping=column_mapping,
+    )
 
+
+def audit_files_streaming(
+    file_paths: Sequence[Path],
+    *,
+    engine: str,
+    table_uri: str,
+    snapshot_id_or_version: str,
+    policy: FirewallPolicy | None = None,
+    baseline: BaselineBundle | None = None,
+    sign_key_pem: Path | str | bytes | None = None,
+    max_memory_mb: int = 1024,
+    skipped_delete_files: int = 0,
+    base_dir: Path | None = None,
+    column_mapping: ColumnMapping | None = None,
+    actor_key_prefix: str | None = None,
+    content_sha256_override: str | None = None,
+    dataset_name_override: str | None = None,
+    registry: PathologyRegistry | None = None,
+) -> LakehouseGateResult:
+    """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
     t0 = time.perf_counter()
     active_policy = policy or FirewallPolicy()
     resolved_paths = [Path(p) for p in file_paths]
+    actor_prefix = actor_key_prefix or f"{engine}-gate"
+    dataset_label = dataset_name_override or table_uri
 
     if not resolved_paths:
         empty_df = pl.DataFrame()
@@ -108,7 +216,7 @@ def audit_parquet_files(
             "schema_version": "1.0",
             "receipt_id": receipt_id,
             "created_at_utc": created_at,
-            "actor_key_prefix": f"{engine}-gate",
+            "actor_key_prefix": actor_prefix,
             "dataset_name": table_uri,
             "input_sha256": "0" * 64,
             "row_count": 0,
@@ -124,7 +232,7 @@ def audit_parquet_files(
         receipt = FirewallReceipt(
             receipt_id=receipt_id,
             created_at_utc=created_at,
-            actor_key_prefix=f"{engine}-gate",
+            actor_key_prefix=actor_prefix,
             dataset_name=table_uri,
             input_sha256="0" * 64,
             row_count=0,
@@ -152,10 +260,12 @@ def audit_parquet_files(
                 "taint_reasons": [],
                 "manifest_sha256": "",
                 "skipped_delete_files": skipped_delete_files,
+                "schema_hash": schema_hash,
             },
         )
 
     manifest_sha256, audited_files = compute_file_manifest(resolved_paths, base_dir=base_dir)
+    input_sha256 = content_sha256_override or manifest_sha256
 
     # Exact additive streaming state
     total_rows = 0
@@ -183,14 +293,12 @@ def audit_parquet_files(
     resolved_cols: ColumnMapping | None = None
     schema_hash = ""
 
-    for pq_path in resolved_paths:
-        pf = pq.ParquetFile(str(pq_path))
-        batch_size = _derive_batch_size(pf, max_memory_mb=max_memory_mb)
-        for rb in pf.iter_batches(batch_size=batch_size):
-            batch_df = pl.from_arrow(rb)
-            if not isinstance(batch_df, pl.DataFrame) or len(batch_df) == 0:
-                continue
-
+    for file_path in resolved_paths:
+        schema_sample, batch_iter = _iter_file_batches(file_path, max_memory_mb=max_memory_mb)
+        if schema_sample is not None and resolved_cols is None:
+            resolved_cols = resolve_columns(schema_sample, column_mapping)
+            schema_hash = compute_schema_hash(schema_sample)
+        for batch_df in batch_iter:
             if resolved_cols is None:
                 resolved_cols = resolve_columns(batch_df, column_mapping)
                 schema_hash = compute_schema_hash(batch_df)
@@ -452,13 +560,16 @@ def audit_parquet_files(
     created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
     resolved_dict = asdict(resolved_final)
 
+    if not schema_hash:
+        schema_hash = compute_schema_hash(pl.DataFrame())
+
     payload_for_hash: dict[str, Any] = {
         "schema_version": "1.0",
         "receipt_id": receipt_id,
         "created_at_utc": created_at,
-        "actor_key_prefix": f"{engine}-gate",
-        "dataset_name": table_uri,
-        "input_sha256": manifest_sha256,
+        "actor_key_prefix": actor_prefix,
+        "dataset_name": dataset_label,
+        "input_sha256": input_sha256,
         "row_count": total_rows,
         "adjudication_tier": tier,
         "authenticity_score": authenticity_score,
@@ -472,9 +583,9 @@ def audit_parquet_files(
     receipt = FirewallReceipt(
         receipt_id=receipt_id,
         created_at_utc=created_at,
-        actor_key_prefix=f"{engine}-gate",
-        dataset_name=table_uri,
-        input_sha256=manifest_sha256,
+        actor_key_prefix=actor_prefix,
+        dataset_name=dataset_label,
+        input_sha256=input_sha256,
         row_count=total_rows,
         adjudication_tier=tier,
         authenticity_score=authenticity_score,
@@ -507,17 +618,21 @@ def audit_parquet_files(
             base_dir=base_dir,
         )
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "adjudication_tier": receipt.adjudication_tier,
         "tainted": receipt.tainted,
         "taint_reasons": receipt.taint_reasons,
         "manifest_sha256": manifest_sha256,
         "skipped_delete_files": skipped_delete_files,
+        "schema_hash": schema_hash,
         "snapshot_properties": {
             "silentdrift.tainted": "true" if receipt.tainted else "false",
             "silentdrift.receipt_id": receipt.receipt_id,
         },
     }
+    if registry is not None:
+        custom_findings = registry.evaluate_custom_rules(reservoir_df, resolved_final)
+        metadata["registry_findings"] = [asdict(f) for f in custom_findings]
     return LakehouseGateResult(
         receipt=receipt,
         attestation=attestation,

@@ -4,10 +4,10 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v1.0.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v1.0.1`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.0.0-38BDF8)](https://pypi.org/project/silentdrift/1.0.0/)
-[![Tests](https://img.shields.io/badge/pytest-41%2F41%20passing-10B981)](documentation/tests.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.0.1-38BDF8)](https://pypi.org/project/silentdrift/1.0.1/)
+[![Tests](https://img.shields.io/badge/pytest-49%2F49%20passing-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-MIT-94A3B8)](LICENSE)
 
 ---
@@ -100,9 +100,9 @@ silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed255
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/0.4.0/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/1.0.1/)
 
-### CLI Usage (Works on Any Fintech / Retail CSV Schema)
+### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
 # Run the live DuckDB vs Polars vs Pandas Chaos Benchmark out-of-the-box (zero external files needed)
 silentdrift benchmark
@@ -110,8 +110,8 @@ silentdrift benchmark
 # Extract a Decimal-exact golden ledger directly from an uncompressed SQL Server .bak (zero SQL Server needed)
 silentdrift extract path/to/Sale_2019.bak
 
-# Validate any CSV (auto-detects ID, amount/price, date, and address columns)
-silentdrift validate path/to/payouts.csv --fail-on-refusal
+# Validate any CSV or Parquet (auto-streams files >= 64 MB, or enforce explicit RAM ceiling for 100M+ rows)
+silentdrift validate path/to/payouts.csv --max-memory-mb 256 --fail-on-refusal
 
 # Or pass explicit column overrides
 silentdrift validate payouts.csv --id-col txn_id --price-col amount_usd --date-col created_at
@@ -128,7 +128,7 @@ silentdrift recover-keys path/to/corrupted_keys.csv
 # Inspect or export the 8-signature Community Pathology Registry
 silentdrift registry
 
-# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v0.4.0`)
+# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v1.0.1`)
 silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
 

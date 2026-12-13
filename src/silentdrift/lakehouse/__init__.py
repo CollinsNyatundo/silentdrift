@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from silentdrift.lakehouse._streaming import LakehouseGateResult, MemoryBudgetExceededError
+from silentdrift.lakehouse._streaming import (
+    LakehouseGateResult,
+    MemoryBudgetExceededError,
+    audit_files_streaming,
+)
 
 __all__ = [
     "LakehouseGateResult",
     "MemoryBudgetExceededError",
+    "audit_files_streaming",
     "audit_iceberg_snapshot",
     "audit_delta_version",
     "gate_delta_write",

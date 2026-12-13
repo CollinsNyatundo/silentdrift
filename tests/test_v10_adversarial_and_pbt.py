@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import polars as pl
@@ -22,8 +23,10 @@ from silentdrift import (
     sign_receipt_dsse,
     verify_attestation,
 )
+from silentdrift.cli import EXIT_HARD_REFUSAL, EXIT_OK, EXIT_RUNTIME_ERROR
+from silentdrift.cli import main as cli_main
 from silentdrift.firewall import _compute_receipt_hash
-from silentdrift.lakehouse import audit_iceberg_snapshot
+from silentdrift.lakehouse import audit_files_streaming, audit_iceberg_snapshot
 from silentdrift.lakehouse._streaming import MemoryBudgetExceededError, audit_parquet_files
 
 
@@ -248,4 +251,132 @@ def test_cross_platform_crlf_utf8_bom_and_unicode_paths(tmp_path: Path) -> None:
     assert rec_bom.row_count == 50
     assert rec_bom.resolved_columns.get("id_col") == "ID"
     assert rec_bom.adjudication_tier == TIER_1_DETERMINISTIC
+
+
+def test_cli_validate_streaming_csv_and_parquet_with_dsse(tmp_path: Path) -> None:
+    """Verify silentdrift validate --max-memory-mb streams both CSV and Parquet cleanly with DSSE attestation."""
+    priv_pem, pub_pem = _gen_ed25519_pair()
+    priv_path = tmp_path / "priv.pem"
+    pub_path = tmp_path / "pub.pem"
+    priv_path.write_bytes(priv_pem)
+    pub_path.write_bytes(pub_pem)
+
+    clean_df = pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 201)],
+            "DATE": [f"2026-06-{(i % 28) + 1:02d}" for i in range(1, 201)],
+            "PRICE": ["19.99"] * 200,
+        }
+    )
+    bad_df = pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 100)] + ["ID"] + [str(i) for i in range(101, 201)],
+            "DATE": ["2026-06-15"] * 99 + ["DATE"] + ["2026-06-15"] * 100,
+            "PRICE": ["19.99"] * 99 + ["PRICE"] + ["19.99"] * 100,
+        }
+    )
+
+    clean_csv = tmp_path / "clean.csv"
+    bad_csv = tmp_path / "bad.csv"
+    clean_pq = tmp_path / "clean.parquet"
+    empty_csv = tmp_path / "empty.csv"
+    att_path = tmp_path / "streamed.dsse.json"
+    clean_df.write_csv(clean_csv)
+    bad_df.write_csv(bad_csv)
+    clean_df.write_parquet(clean_pq)
+    empty_csv.write_text("ID,DATE,PRICE\n", encoding="utf-8")
+
+    assert (
+        cli_main(
+            [
+                "validate",
+                str(clean_csv),
+                "--max-memory-mb",
+                "16",
+                "--sign-key",
+                str(priv_path),
+                "--out-attestation",
+                str(att_path),
+                "--fail-on-refusal",
+            ]
+        )
+        == EXIT_OK
+    )
+    ver = verify_attestation(att_path, clean_csv, public_key_pem=pub_path)
+    assert ver.ok and ver.status == VerificationStatus.VERIFIED
+
+    assert cli_main(["validate", str(bad_csv), "--max-memory-mb", "16", "--fail-on-refusal"]) == EXIT_HARD_REFUSAL
+    assert cli_main(["validate", str(clean_pq), "--max-memory-mb", "16", "--fail-on-refusal"]) == EXIT_OK
+    assert cli_main(["validate", str(empty_csv), "--max-memory-mb", "16", "--fail-on-refusal"]) == EXIT_OK
+
+
+def test_pure_polars_streaming_without_pyarrow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zero-extras wheel (no PyArrow) must stream Parquet + CSV and enforce MemoryBudgetExceededError."""
+    pq_clean = tmp_path / "clean.parquet"
+    pq_wide = tmp_path / "wide.parquet"
+    pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 151)],
+            "DATE": ["2026-06-15"] * 150,
+            "PRICE": ["29.99"] * 150,
+        }
+    ).write_parquet(pq_clean)
+    pl.DataFrame({"BLOB": ["X" * 350_000, "Y" * 350_000]}).write_parquet(pq_wide)
+
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    monkeypatch.setitem(sys.modules, "pyarrow.parquet", None)
+
+    res = audit_files_streaming(
+        [pq_clean],
+        engine="polars",
+        table_uri=str(pq_clean),
+        snapshot_id_or_version="file",
+        max_memory_mb=16,
+    )
+    assert res.receipt.row_count == 150
+    assert res.receipt.adjudication_tier == TIER_1_DETERMINISTIC
+
+    with pytest.raises(MemoryBudgetExceededError):
+        audit_files_streaming(
+            [pq_wide],
+            engine="polars",
+            table_uri=str(pq_wide),
+            snapshot_id_or_version="file",
+            max_memory_mb=1,
+        )
+
+    assert cli_main(["validate", str(pq_wide), "--max-memory-mb", "1"]) == EXIT_RUNTIME_ERROR
+
+
+def test_cli_validate_streaming_with_registry_rules(tmp_path: Path) -> None:
+    """Custom PathologyRegistry rules still run cleanly when CLI streams via --max-memory-mb."""
+    reg_path = tmp_path / "reg.json"
+    reg_path.write_text(
+        json.dumps(
+            {
+                "signatures": [
+                    {
+                        "id": "FIN-004",
+                        "domain": "fintech",
+                        "name": "negative_monetary_amount",
+                        "severity": "HIGH",
+                        "rule_type": "negative_amount",
+                        "description": "Negative payout",
+                        "threshold": 0.0,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    neg_csv = tmp_path / "neg.csv"
+    pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 51)],
+            "DATE": ["2026-06-15"] * 50,
+            "PRICE": ["-9.99"] + ["19.99"] * 49,
+        }
+    ).write_csv(neg_csv)
+    rc = cli_main(["validate", str(neg_csv), "--max-memory-mb", "16", "--registry", str(reg_path)])
+    assert rc == EXIT_OK
 

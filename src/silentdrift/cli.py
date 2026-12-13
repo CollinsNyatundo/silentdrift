@@ -23,6 +23,7 @@ from silentdrift.firewall import (
     SilentDriftFirewall,
     resolve_columns,
 )
+from silentdrift.lakehouse._streaming import MemoryBudgetExceededError, audit_files_streaming
 from silentdrift.mutator import generate_chaos_suite
 from silentdrift.pk_recovery import recover_primary_keys
 from silentdrift.registry import PathologyRegistry
@@ -32,6 +33,7 @@ EXIT_OK = 0
 EXIT_RUNTIME_ERROR = 1
 EXIT_HARD_REFUSAL = 2
 EXIT_CONFIG_MISSING_EXTRA = 78
+AUTO_STREAM_FILE_BYTES = 64 * 1024 * 1024
 
 
 def _require_extra(module_name: str, extra_name: str) -> Any | None:
@@ -91,7 +93,11 @@ def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
     return pl.DataFrame(records)
 
 
-def _add_validation_flags(parser: argparse.ArgumentParser) -> None:
+def _add_validation_flags(
+    parser: argparse.ArgumentParser,
+    *,
+    default_max_memory_mb: int | None = None,
+) -> None:
     parser.add_argument("--policy", type=Path, default=None)
     parser.add_argument("--baseline", type=Path, default=None)
     parser.add_argument("--sign-key", type=Path, default=None)
@@ -99,6 +105,12 @@ def _add_validation_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--out-metadata", type=Path, default=None)
     parser.add_argument("--strict-taint", action="store_true")
     parser.add_argument("--taint-exit-code", type=int, default=0)
+    parser.add_argument(
+        "--max-memory-mb",
+        type=int,
+        default=default_max_memory_mb,
+        help="Stream input under this RAM ceiling in MB (auto-enabled at 256 MB for files >=64 MB)",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -167,14 +179,12 @@ def main(argv: list[str] | None = None) -> int:
     p_gate_ice.add_argument("--catalog-config", type=Path, required=True)
     p_gate_ice.add_argument("--snapshot-id", type=int, default=None)
     p_gate_ice.add_argument("--branch", type=str, default=None)
-    p_gate_ice.add_argument("--max-memory-mb", type=int, default=1024)
-    _add_validation_flags(p_gate_ice)
+    _add_validation_flags(p_gate_ice, default_max_memory_mb=1024)
 
     p_gate_delta = gate_sub.add_parser("delta", help="Audit Delta Lake commit version Add actions")
     p_gate_delta.add_argument("table_uri", type=str)
     p_gate_delta.add_argument("--version", type=int, required=True)
-    p_gate_delta.add_argument("--max-memory-mb", type=int, default=1024)
-    _add_validation_flags(p_gate_delta)
+    _add_validation_flags(p_gate_delta, default_max_memory_mb=1024)
 
     p_pk = sub.add_parser("recover-keys", help="Run 3-tier formal primary-key recovery on DDMMYY-corrupted CSV")
     p_pk.add_argument("csv_path", type=Path)
@@ -352,8 +362,8 @@ def main(argv: list[str] | None = None) -> int:
                 benford_mad_threshold=policy.benford_mad_threshold,
             )
         baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
+        reg = PathologyRegistry.from_json(args.registry) if args.registry is not None else None
         _, file_sha = hash_file_chunked(args.csv_path)
-        df = _load_dataset_frame(args.csv_path)
 
         mapping = (
             ColumnMapping(
@@ -365,24 +375,56 @@ def main(argv: list[str] | None = None) -> int:
             if args.cmd == "validate"
             else None
         )
-        fw = SilentDriftFirewall(
-            actor_key_prefix="github-action" if args.cmd == "ci-gate" else "cli-local",
-            column_mapping=mapping,
-        )
-        receipt = fw.evaluate_dataframe(
-            df,
-            dataset_name=args.name or args.csv_path.stem,
-            content_sha256=file_sha,
-            policy=policy,
-            baseline=baseline,
-        )
-        out_dict = receipt.to_dict()
+        actor_prefix = "github-action" if args.cmd == "ci-gate" else "cli-local"
+        dataset_label = args.name or args.csv_path.stem
+        file_size = args.csv_path.stat().st_size
+        should_stream = args.max_memory_mb is not None or file_size >= AUTO_STREAM_FILE_BYTES
 
-        if args.registry is not None:
-            reg = PathologyRegistry.from_json(args.registry)
-            resolved = resolve_columns(df, mapping)
-            custom_findings = reg.evaluate_custom_rules(df, resolved)
-            out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
+        if should_stream:
+            budget_mb = int(args.max_memory_mb) if args.max_memory_mb is not None else 256
+            try:
+                gate_res = audit_files_streaming(
+                    [args.csv_path],
+                    engine="polars",
+                    table_uri=str(args.csv_path),
+                    snapshot_id_or_version="file",
+                    policy=policy,
+                    baseline=baseline,
+                    sign_key_pem=None,
+                    max_memory_mb=budget_mb,
+                    column_mapping=mapping,
+                    actor_key_prefix=actor_prefix,
+                    content_sha256_override=file_sha,
+                    dataset_name_override=dataset_label,
+                    registry=reg,
+                )
+            except MemoryBudgetExceededError as exc:
+                print(f"Memory budget exceeded: {exc}", file=sys.stderr)
+                return EXIT_RUNTIME_ERROR
+            receipt = gate_res.receipt
+            schema_hash = str(gate_res.metadata["schema_hash"])
+            out_dict = receipt.to_dict()
+            if "registry_findings" in gate_res.metadata:
+                out_dict["registry_findings"] = gate_res.metadata["registry_findings"]
+        else:
+            df = _load_dataset_frame(args.csv_path)
+            schema_hash = compute_schema_hash(df)
+            fw = SilentDriftFirewall(
+                actor_key_prefix=actor_prefix,
+                column_mapping=mapping,
+            )
+            receipt = fw.evaluate_dataframe(
+                df,
+                dataset_name=dataset_label,
+                content_sha256=file_sha,
+                policy=policy,
+                baseline=baseline,
+            )
+            out_dict = receipt.to_dict()
+            if reg is not None:
+                resolved = resolve_columns(df, mapping)
+                custom_findings = reg.evaluate_custom_rules(df, resolved)
+                out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
 
         manifest_sha256, _ = compute_file_manifest([args.csv_path])
 
@@ -400,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
                 receipt,
                 private_key_pem=sign_key if sign_key is not None else str(sign_key_pem_env),
                 audited_paths=[args.csv_path],
-                schema_hash=compute_schema_hash(df),
+                schema_hash=schema_hash,
                 policy=policy,
                 engine="polars",
                 table_uri=str(args.csv_path),
