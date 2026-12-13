@@ -17,3 +17,11 @@ Every applicable vulnerability class from the *75 Common Vibe-Coded Web App Vuln
 | **50** | Sensitive Data in Logs | High | `_RedactingFormatter` strips `sd_*` API keys and `Bearer` tokens from server logs. | `test_log_redaction_strips_api_keys` |
 | **51, 52** | Verbose Error Messages / Debug Mode | High | Global exception handler returns `{error, correlation_id}` only; `/docs` disabled when `SILENTDRIFT_ENV=production`. | `test_generic_error_hides_stack_trace` |
 | **55, 56, 58, 64** | Weak Crypto / Deserialization / Exposed Backups | High | Stdlib `sha256`/`hmac.compare_digest`/`secrets`, JSON/CSV only (zero `pickle`), `.gitignore` blocks `.env`/`*.bak`/`*.db`. | Enforced by architecture & `.gitignore` |
+
+
+---
+
+## v1.0.0 Cryptographic & Supply-Chain Security Addendum
+- **DSSE v1.0 Ed25519 Attestations (`src/silentdrift/attestation.py`):** Uses standard RFC 4648 Section 4 Base64 encoding, `rfc8785` canonical JSON, DSSE PAE signing, and `keyid = sha256(spki_der)[:16]`. Refuses to sign metadata-only receipts (`input_hash_source != "content"`), closing TOCTOU gaps.
+- **Legacy `v0.4.0` Verification Allowlist:** `LEGACY_UNSIGNED_SHA256_VALID` separates the 12 hashed fields from allowed non-hashed envelope keys (`elapsed_ms`, `receipt_sha256`, `registry_findings`) and rejects unallowlisted keys.
+- **Least-Privilege Weekly Leaderboard CI (`.github/workflows/chaos-leaderboard.yml`):** Per-engine matrix jobs run with `permissions: contents: read`; only the final schema-validating `publish` job receives `permissions: contents: write`.

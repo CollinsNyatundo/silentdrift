@@ -88,3 +88,11 @@ flowchart LR
 
 ## Key Technical Decisions & Tradeoffs
 See `docs/adr/ADR-001` through `ADR-005` for full rationale and rejected alternatives.
+
+
+---
+
+## v1.0.0 Architecture Addendum (2026-12-13)
+- **Pure-Python Wheel (`py3-none-any.whl`):** Core runtime depends only on `polars>=1.0.0` and `numpy>=1.26.0`; heavy integrations (`crypto`, `iceberg`, `delta`, `mlflow`, `server`, `benchmark`) are lazy-dispatched optional extras exiting `78` (`EX_CONFIG`) when uninstalled.
+- **Lakehouse Incremental Diff Gates:** `src/silentdrift/lakehouse/_streaming.py` enforces `--max-memory-mb` via Parquet footer byte-per-row sizing with a `0.25x` Arrow expansion safety factor. `iceberg_gate.py` audits only `added_data_files` per snapshot/branch; `delta_gate.py` separates pre-write refusal (`gate_delta_write`) from `_delta_log/{version:020d}.json` incremental commit audits (`audit_delta_version`).
+- **Approved RFC:** See `docs/designs/silentdrift-v1-three-frontier-architecture.md`.

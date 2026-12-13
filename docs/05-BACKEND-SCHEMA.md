@@ -52,3 +52,14 @@
 - **Immutability:** `audit_receipts` supports `INSERT` and `SELECT` only in application code — zero `UPDATE` or `DELETE` endpoints exist.
 - **Data Validation:** All input DTOs use Pydantic v2 with `ConfigDict(extra="forbid")`, max string lengths, and regex-validated `dataset_name` (`^[a-zA-Z0-9._-]{1,128}$`).
 - **Retention & Privacy:** Raw uploaded CSV bytes are processed in memory and **never persisted to disk**; only cryptographic hashes and aggregate statistical findings are stored (zero PII retention).
+
+
+---
+
+## v1.0.0 Schema Migration Addendum (`PRAGMA user_version = 1`)
+- `AuditStore._init_schema()` executes `PRAGMA journal_mode=WAL;` and `PRAGMA foreign_keys=ON;` prior to `BEGIN IMMEDIATE`, creates the 10-column `v0.4.0` base tables if absent, and applies atomic `v0 -> v1` `ALTER TABLE audit_receipts` migrations via individual `con.execute()` calls:
+  - `schema_version TEXT NOT NULL DEFAULT '0.4.0'`
+  - `attestation_json TEXT`
+  - `baseline_sha256 TEXT`
+  - `tainted INTEGER NOT NULL DEFAULT 0`
+- `ValidationReceiptDTO` (`src/silentdrift/api/app.py`, `ConfigDict(extra="forbid")`) exposes all four columns with backward-compatible defaults; `FindingDTO` remains unchanged.

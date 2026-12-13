@@ -4,10 +4,10 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v0.4.0`)** stops silent corruption *before* warehouse ingestion or ML training, binding every batch decision to an immutable SHA-256 receipt under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v1.0.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%200.4.0-38BDF8)](https://pypi.org/project/silentdrift/0.4.0/)
-[![Tests](https://img.shields.io/badge/pytest-29%2F29%20passing-10B981)](documentation/tests.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.0.0-38BDF8)](https://pypi.org/project/silentdrift/1.0.0/)
+[![Tests](https://img.shields.io/badge/pytest-41%2F41%20passing-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-MIT-94A3B8)](LICENSE)
 
 ---
@@ -57,6 +57,44 @@ flowchart LR
 ---
 
 ## Quickstart
+
+### Installation (Pure-Python Core + Optional Extras)
+
+Base `silentdrift` (`py3-none-any.whl`) requires only `polars` and `numpy`. Install only the extras you need:
+
+```bash
+pip install silentdrift                  # Core CLI + Polars/NumPy firewall + portable 1D baselines
+pip install "silentdrift[crypto]"        # DSSE v1.0 Ed25519 signing & local verification
+pip install "silentdrift[iceberg]"       # Apache Iceberg append-only snapshot diff gate
+pip install "silentdrift[delta]"         # Delta Lake pre-write & _delta_log commit diff gate
+pip install "silentdrift[server]"        # Hardened FastAPI sidecar (uvicorn + pydantic)
+pip install "silentdrift[benchmark]"     # 5-engine chaos benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite)
+pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artifact logging
+pip install "silentdrift[all]"           # All optional runtime extras
+```
+
+### v1.0.0 Workflows (Baselines, DSSE v1.0 Attestations & Lakehouse Gates)
+
+```bash
+# 1. Create a portable 1D baseline bundle (baseline.json)
+silentdrift baseline create data/golden.parquet --out baseline.json
+
+# 2. Validate CSV/Parquet with baseline drift + DSSE v1.0 Ed25519 attestation
+silentdrift validate data/incoming.parquet \
+  --baseline baseline.json \
+  --sign-key keys/ed25519_private.pem \
+  --out-attestation incoming.dsse.json \
+  --out-metadata gate_meta.json \
+  --fail-on-refusal
+
+# 3. Verify locally (air-gapped; zero external PKI calls)
+silentdrift verify-attestation incoming.dsse.json data/incoming.parquet \
+  --public-key keys/ed25519_public.pem --require-signed
+
+# 4. Append-only Lakehouse incremental diff gates (bounded memory)
+silentdrift gate iceberg fin.orders --catalog-config catalog.json --branch staging --max-memory-mb 1024
+silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed25519_private.pem
+```
 
 ### Install from PyPI
 ```bash

@@ -2,6 +2,11 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.0.0] - 2026-12-13
+### Stabilized (SemVer 1.0.0 Contract Freeze)
+- **Frozen Public Python API & CLI Exit-Code Contract:** Locked `silentdrift.__all__` (including PEP 562 lazy crypto exports), CLI exit codes (`0` = pass/warn, `1` = runtime error, `2` = `TIER_3_HARD_REFUSAL`, `3` = opt-in `--taint-exit-code`, `78` = missing optional extra), `FirewallPolicy.policy_hash()`, `FirewallReceipt` v1.0 schema, `DSSEAttestation` v1.0 (`application/vnd.silentdrift.attestation+json;v=1`), `BaselineBundle` v1.0 schema, and `LakehouseGateResult` (`tests/test_v10_contract_freeze.py`).
+- **Production/Stable Release Metadata & Documentation Sync:** Promoted PyPI classifier to `Development Status :: 5 - Production/Stable` and synchronized `README.md`, `ROADMAP.md`, `docs/02-TRD.md`, `docs/05-BACKEND-SCHEMA.md`, and `docs/07-SECURITY-FRAMEWORK.md` with the approved architecture in `docs/designs/silentdrift-v1-three-frontier-architecture.md`.
+
 ## [0.6.0] - 2026-12-13
 ### Added
 - **Append-Only Lakehouse Incremental Diff Gates (`silentdrift.lakehouse`, `silentdrift gate iceberg`, `silentdrift gate delta`):**
