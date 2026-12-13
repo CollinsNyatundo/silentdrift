@@ -9,11 +9,14 @@ import math
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
-from scipy import stats
+
+if TYPE_CHECKING:
+    from silentdrift.baseline import BaselineBundle
 
 
 TIER_1_DETERMINISTIC = "TIER_1_DETERMINISTIC"
@@ -59,6 +62,39 @@ class DetectorFinding:
 
 
 @dataclass(frozen=True)
+class FirewallPolicy:
+    """Canonical data-integrity policy configuration hashed into DSSE attestations."""
+
+    enable_benford: bool = False
+    block_float32: bool = False
+    strict_taint: bool = False
+    wasserstein_threshold: float = 0.25
+    psi_threshold: float = 0.20
+    tvd_threshold: float = 0.15
+    benford_mad_threshold: float = 0.015
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def policy_hash(self) -> str:
+        canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()
+
+    @classmethod
+    def from_json(cls, path: Path | str) -> FirewallPolicy:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+        return cls(
+            enable_benford=bool(raw.get("enable_benford", False)),
+            block_float32=bool(raw.get("block_float32", False)),
+            strict_taint=bool(raw.get("strict_taint", False)),
+            wasserstein_threshold=float(raw.get("wasserstein_threshold", 0.25)),
+            psi_threshold=float(raw.get("psi_threshold", 0.20)),
+            tvd_threshold=float(raw.get("tvd_threshold", 0.15)),
+            benford_mad_threshold=float(raw.get("benford_mad_threshold", 0.015)),
+        )
+
+
+@dataclass(frozen=True)
 class FirewallReceipt:
     receipt_id: str
     created_at_utc: str
@@ -74,6 +110,10 @@ class FirewallReceipt:
     resolved_columns: dict[str, str | None] = field(default_factory=dict)
     findings: list[DetectorFinding] = field(default_factory=list)
     receipt_sha256: str = ""
+    schema_version: str = "1.0"
+    input_hash_source: str = "content"
+    tainted: bool = False
+    taint_reasons: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -117,7 +157,8 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
                     continue
                 s = sample[c].cast(pl.String).drop_nulls()
                 if len(s) > 0:
-                    match_rate = float(s.str.contains(value_regex).mean() or 0.0)
+                    mean_val = s.str.contains(value_regex).mean()
+                    match_rate = float(mean_val) if isinstance(mean_val, (int, float)) else 0.0
                     if match_rate >= 0.50:
                         return c
         return None
@@ -334,6 +375,16 @@ def _detect_float32_quantization(df: pl.DataFrame, price_col: str | None) -> Det
     )
 
 
+def _chisquare_df6_pvalue(counts: np.ndarray) -> float:
+    """Exact upper-tail chi-squared survival function for df=6: exp(-x/2)*(1 + x/2 + (x/2)^2/2)."""
+    expected = float(np.mean(counts))
+    if expected <= 0.0:
+        return 1.0
+    stat = float(np.sum((counts - expected) ** 2 / expected))
+    half = stat / 2.0
+    return float(math.exp(-half) * (1.0 + half + (half * half) / 2.0))
+
+
 def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> DetectorFinding:
     """Chi-squared test for artificially flat Mon-Sun order distribution."""
     if not date_col or date_col not in df.columns or len(df) < 500:
@@ -362,9 +413,9 @@ def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> Detect
 
     dow = parsed.dt.weekday().to_numpy()
     counts = np.bincount(dow, minlength=8)[1:8].astype(np.float64)
-    cv = float(np.std(counts) / max(np.mean(counts), 1.0))
-    _, p_val = stats.chisquare(counts)
-    triggered = (cv < 0.022) or (cv < 0.03 and float(p_val) > 0.05)
+    cv = float(np.std(counts)) / max(float(np.mean(counts)), 1.0)
+    p_val = _chisquare_df6_pvalue(counts)
+    triggered = (cv < 0.022) or (cv < 0.03 and p_val > 0.05)
     return DetectorFinding(
         detector="weekday_uniformity",
         category="STATISTICAL_SYNTHETIC",
@@ -517,18 +568,28 @@ class SilentDriftFirewall:
         raw_bytes: bytes | None = None,
         raise_on_refusal: bool = False,
         column_mapping: ColumnMapping | None = None,
+        policy: FirewallPolicy | None = None,
+        baseline: BaselineBundle | None = None,
+        content_sha256: str | None = None,
     ) -> FirewallReceipt:
         t0 = time.perf_counter()
-        if raw_bytes is not None:
+        active_policy = policy or FirewallPolicy()
+
+        if content_sha256 is not None:
+            input_sha256 = content_sha256
+            input_hash_source = "content"
+        elif raw_bytes is not None:
             input_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+            input_hash_source = "content"
         else:
             input_sha256 = hashlib.sha256(
                 f"{dataset_name}:{len(df)}:{df.columns}".encode("utf-8")
             ).hexdigest()
+            input_hash_source = "metadata_only"
 
         resolved = resolve_columns(df, column_mapping or self.column_mapping)
 
-        findings = [
+        core_findings = [
             _detect_inline_headers_and_null_bursts(df),
             _detect_year_day_swap(df, resolved.date_col),
             _detect_ddmmyy_key_wipe(df, resolved.id_col),
@@ -544,24 +605,50 @@ class SilentDriftFirewall:
             ),
         ]
 
+        probabilistic_drift_findings: list[DetectorFinding] = []
+        if baseline is not None or active_policy.enable_benford:
+            from silentdrift.drift import evaluate_baseline_drift, evaluate_benford
+
+            if baseline is not None:
+                probabilistic_drift_findings.extend(evaluate_baseline_drift(df, baseline, active_policy))
+            if active_policy.enable_benford:
+                probabilistic_drift_findings.extend(evaluate_benford(df, active_policy))
+
+        findings = core_findings + probabilistic_drift_findings
+
         structural_hits = sum(
-            1 for f in findings if f.category == "STRUCTURAL_HARD" and f.triggered
+            1 for f in core_findings if f.category == "STRUCTURAL_HARD" and f.triggered
         )
-        synthetic_hits = sum(
-            1 for f in findings if f.category == "STATISTICAL_SYNTHETIC" and f.triggered
+        builtin_synthetic_hits = sum(
+            1 for f in core_findings if f.category == "STATISTICAL_SYNTHETIC" and f.triggered
         )
         precision_hits = sum(
-            1 for f in findings if f.category == "FINANCIAL_PRECISION" and f.triggered
+            1 for f in core_findings if f.category == "FINANCIAL_PRECISION" and f.triggered
         )
+        drift_hits = [f for f in probabilistic_drift_findings if f.triggered]
+        synthetic_hits = builtin_synthetic_hits + len(drift_hits)
 
-        if structural_hits >= 1 or synthetic_hits >= 2:
+        tainted = len(drift_hits) > 0
+        taint_reasons = [f"{f.detector}: {f.summary}" for f in drift_hits]
+
+        if (
+            structural_hits >= 1
+            or builtin_synthetic_hits >= 2
+            or (active_policy.block_float32 and precision_hits >= 1)
+            or (active_policy.strict_taint and tainted)
+        ):
             tier = TIER_3_HARD_REFUSAL
-        elif synthetic_hits == 1 or precision_hits >= 1:
+        elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted:
             tier = TIER_2_PROBABILISTIC
         else:
             tier = TIER_1_DETERMINISTIC
 
-        penalty = (structural_hits * 0.40) + (synthetic_hits * 0.30) + (precision_hits * 0.15)
+        penalty = (
+            (structural_hits * 0.40)
+            + (builtin_synthetic_hits * 0.30)
+            + (precision_hits * 0.15)
+            + (len(drift_hits) * 0.10)
+        )
         authenticity_score = round(max(0.0, 1.0 - penalty), 4)
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -570,6 +657,7 @@ class SilentDriftFirewall:
         resolved_dict = asdict(resolved)
 
         base_payload = {
+            "schema_version": "1.0",
             "receipt_id": receipt_id,
             "created_at_utc": created_at,
             "actor_key_prefix": self.actor_key_prefix,
@@ -580,6 +668,8 @@ class SilentDriftFirewall:
             "authenticity_score": authenticity_score,
             "structural_hard_hits": structural_hits,
             "synthetic_signal_hits": synthetic_hits,
+            "tainted": tainted,
+            "taint_reasons": taint_reasons,
             "resolved_columns": resolved_dict,
             "findings": [asdict(f) for f in findings],
         }
@@ -600,6 +690,10 @@ class SilentDriftFirewall:
             resolved_columns=resolved_dict,
             findings=findings,
             receipt_sha256=receipt_sha,
+            schema_version="1.0",
+            input_hash_source=input_hash_source,
+            tainted=tainted,
+            taint_reasons=taint_reasons,
         )
 
         if raise_on_refusal and tier == TIER_3_HARD_REFUSAL:
@@ -613,6 +707,8 @@ class SilentDriftFirewall:
         dataset_name: str,
         raise_on_refusal: bool = False,
         column_mapping: ColumnMapping | None = None,
+        policy: FirewallPolicy | None = None,
+        baseline: BaselineBundle | None = None,
     ) -> FirewallReceipt:
         """Read CSV strictly as strings (infer_schema=False) so zero silent coercion hides defects."""
         df = pl.read_csv(
@@ -627,4 +723,6 @@ class SilentDriftFirewall:
             raw_bytes=raw_bytes,
             raise_on_refusal=raise_on_refusal,
             column_mapping=column_mapping,
+            policy=policy,
+            baseline=baseline,
         )

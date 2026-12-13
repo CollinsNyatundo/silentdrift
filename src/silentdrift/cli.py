@@ -1,22 +1,25 @@
-"""Command-line interface for SilentDrift (v0.4.0)."""
+"""Command-line interface for SilentDrift (v0.5.0) with lazy optional-extra dispatch."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import polars as pl
-import uvicorn
 
 from silentdrift import __version__
+from silentdrift.attestation import compute_file_manifest, hash_file_chunked
 from silentdrift.bak_extractor import extract_sale_2019_bak
-from silentdrift.chaos_benchmark import run_chaos_benchmark
+from silentdrift.baseline import BaselineBundle, compute_schema_hash
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
     ColumnMapping,
+    FirewallPolicy,
     SilentDriftFirewall,
     resolve_columns,
 )
@@ -24,6 +27,34 @@ from silentdrift.mutator import generate_chaos_suite
 from silentdrift.pk_recovery import recover_primary_keys
 from silentdrift.registry import PathologyRegistry
 from silentdrift.storage import AuditStore
+
+EXIT_OK = 0
+EXIT_RUNTIME_ERROR = 1
+EXIT_HARD_REFUSAL = 2
+EXIT_CONFIG_MISSING_EXTRA = 78
+
+
+def _require_extra(module_name: str, extra_name: str) -> Any | None:
+    try:
+        return importlib.import_module(module_name)
+    except ImportError:
+        print(
+            f"Missing optional dependency '{module_name}'. "
+            f'Install with: pip install "silentdrift[{extra_name}]"',
+            file=sys.stderr,
+        )
+        return None
+
+
+def _load_dataset_frame(path: Path) -> pl.DataFrame:
+    if path.suffix.lower() == ".parquet":
+        return pl.read_parquet(path)
+    return pl.read_csv(
+        path,
+        infer_schema=False,
+        ignore_errors=False,
+        null_values=["", "NULL", "null", "NaN"],
+    )
 
 
 def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
@@ -60,10 +91,20 @@ def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
     return pl.DataFrame(records)
 
 
+def _add_validation_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--policy", type=Path, default=None)
+    parser.add_argument("--baseline", type=Path, default=None)
+    parser.add_argument("--sign-key", type=Path, default=None)
+    parser.add_argument("--out-attestation", type=Path, default=None)
+    parser.add_argument("--out-metadata", type=Path, default=None)
+    parser.add_argument("--strict-taint", action="store_true")
+    parser.add_argument("--taint-exit-code", type=int, default=0)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="silentdrift",
-        description="SilentDrift: Financial & ML Data-Integrity Firewall, PK Recovery & Chaos Benchmark",
+        description="SilentDrift: Financial & ML Data-Integrity Firewall, DSSE Attestations & Chaos Benchmark",
     )
     parser.add_argument("--version", action="version", version=f"silentdrift {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -79,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     p_bench.add_argument("--out-scorecard", type=Path, default=Path("benchmarks/latest_scorecard.json"))
     p_bench.add_argument("--rows", type=int, default=25000)
 
-    p_val = sub.add_parser("validate", help="Evaluate any CSV file through the O(N) Data-Forensics Firewall")
+    p_val = sub.add_parser("validate", help="Evaluate any CSV or Parquet file through the O(N) Data-Forensics Firewall")
     p_val.add_argument("csv_path", type=Path)
     p_val.add_argument("--name", type=str, default=None)
     p_val.add_argument("--id-col", type=str, default=None)
@@ -88,12 +129,38 @@ def main(argv: list[str] | None = None) -> int:
     p_val.add_argument("--address-col", type=str, default=None)
     p_val.add_argument("--registry", type=Path, default=None)
     p_val.add_argument("--fail-on-refusal", action="store_true")
+    _add_validation_flags(p_val)
 
     p_ci = sub.add_parser("ci-gate", help="GitHub Actions PR gate emitting step summary & action outputs")
     p_ci.add_argument("csv_path", type=Path)
     p_ci.add_argument("--name", type=str, default="ci-dataset")
     p_ci.add_argument("--registry", type=Path, default=None)
     p_ci.add_argument("--fail-on-refusal", action="store_true")
+    _add_validation_flags(p_ci)
+
+    p_base = sub.add_parser("baseline", help="Create portable 1D statistical baseline bundles (baseline.json)")
+    base_sub = p_base.add_subparsers(dest="baseline_cmd", required=True)
+    p_base_create = base_sub.add_parser("create", help="Build a portable baseline.json from a CSV or Parquet dataset")
+    p_base_create.add_argument("dataset_path", type=Path)
+    p_base_create.add_argument("--out", type=Path, required=True)
+    p_base_create.add_argument("--bins", type=int, default=256)
+    p_base_create.add_argument("--top-k", type=int, default=128)
+
+    p_ver = sub.add_parser("verify-attestation", help="Locally verify a DSSE v1.0 Ed25519 attestation or v0.4.0 receipt")
+    p_ver.add_argument("attestation_path", type=Path)
+    p_ver.add_argument("target_path", type=Path)
+    p_ver.add_argument("--public-key", type=Path, default=None)
+    p_ver.add_argument("--policy", type=Path, default=None)
+    p_ver.add_argument("--require-signed", action="store_true")
+
+    p_gate = sub.add_parser("gate", help="Lakehouse incremental pre-commit gates (Iceberg / Delta)")
+    gate_sub = p_gate.add_subparsers(dest="gate_cmd", required=True)
+    p_gate_ice = gate_sub.add_parser("iceberg", help="Audit staged Apache Iceberg snapshot added_data_files")
+    p_gate_ice.add_argument("table_identifier", type=str)
+    p_gate_ice.add_argument("--catalog-config", type=Path, required=True)
+    p_gate_delta = gate_sub.add_parser("delta", help="Audit Delta Lake commit version Add actions")
+    p_gate_delta.add_argument("table_uri", type=str)
+    p_gate_delta.add_argument("--version", type=int, required=True)
 
     p_pk = sub.add_parser("recover-keys", help="Run 3-tier formal primary-key recovery on DDMMYY-corrupted CSV")
     p_pk.add_argument("csv_path", type=Path)
@@ -119,9 +186,13 @@ def main(argv: list[str] | None = None) -> int:
             args.bak_path, out_parquet=args.out_parquet, out_report_json=args.out_report
         )
         print(json.dumps(report.__dict__, indent=2))
-        return 0
+        return EXIT_OK
 
     if args.cmd == "benchmark":
+        if _require_extra("duckdb", "benchmark") is None or _require_extra("pandas", "benchmark") is None:
+            return EXIT_CONFIG_MISSING_EXTRA
+        from silentdrift.chaos_benchmark import run_chaos_benchmark
+
         if args.golden is not None and args.golden.exists():
             df = pl.read_parquet(args.golden)
         else:
@@ -129,10 +200,73 @@ def main(argv: list[str] | None = None) -> int:
         mutated = generate_chaos_suite(df, args.mutated_dir, sample_rows=args.rows, seed=42)
         sc = run_chaos_benchmark(mutated, out_scorecard_json=args.out_scorecard)
         print(json.dumps(sc["engine_summary"], indent=2))
-        return 0
+        return EXIT_OK
+
+    if args.cmd == "baseline" and args.baseline_cmd == "create":
+        df = _load_dataset_frame(args.dataset_path)
+        bundle = BaselineBundle.from_dataframe(df, bins=args.bins, top_k=args.top_k)
+        bundle.to_json(args.out)
+        print(
+            json.dumps(
+                {
+                    "out": str(args.out),
+                    "schema_version": bundle.schema_version,
+                    "schema_hash": bundle.schema_hash,
+                    "baseline_sha256": bundle.sha256(),
+                    "row_count": bundle.row_count,
+                    "numeric_columns": len(bundle.numeric_columns),
+                    "categorical_columns": len(bundle.categorical_columns),
+                },
+                indent=2,
+            )
+        )
+        return EXIT_OK
+
+    if args.cmd == "verify-attestation":
+        if args.public_key is not None:
+            if _require_extra("cryptography", "crypto") is None or _require_extra("rfc8785", "crypto") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+        from silentdrift.attestation import verify_attestation
+
+        expected_policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else None
+        result = verify_attestation(
+            args.attestation_path,
+            args.target_path,
+            public_key_pem=args.public_key,
+            expected_policy=expected_policy,
+            require_signed=args.require_signed,
+        )
+        print(json.dumps(result.to_dict(), indent=2))
+        return EXIT_OK if result.ok else EXIT_HARD_REFUSAL
+
+    if args.cmd == "gate":
+        if args.gate_cmd == "iceberg":
+            if _require_extra("pyiceberg", "iceberg") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            print("Apache Iceberg gate ships in SilentDrift v0.6.0.", file=sys.stderr)
+            return EXIT_CONFIG_MISSING_EXTRA
+        if args.gate_cmd == "delta":
+            if _require_extra("deltalake", "delta") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            print("Delta Lake gate ships in SilentDrift v0.6.0.", file=sys.stderr)
+            return EXIT_CONFIG_MISSING_EXTRA
 
     if args.cmd in ("validate", "ci-gate"):
-        raw = args.csv_path.read_bytes()
+        policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
+        if args.strict_taint and not policy.strict_taint:
+            policy = FirewallPolicy(
+                enable_benford=policy.enable_benford,
+                block_float32=policy.block_float32,
+                strict_taint=True,
+                wasserstein_threshold=policy.wasserstein_threshold,
+                psi_threshold=policy.psi_threshold,
+                tvd_threshold=policy.tvd_threshold,
+                benford_mad_threshold=policy.benford_mad_threshold,
+            )
+        baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
+        _, file_sha = hash_file_chunked(args.csv_path)
+        df = _load_dataset_frame(args.csv_path)
+
         mapping = (
             ColumnMapping(
                 id_col=args.id_col,
@@ -143,9 +277,17 @@ def main(argv: list[str] | None = None) -> int:
             if args.cmd == "validate"
             else None
         )
-        fw = SilentDriftFirewall(actor_key_prefix="github-action" if args.cmd == "ci-gate" else "cli-local", column_mapping=mapping)
-        df = pl.read_csv(raw, infer_schema=False, ignore_errors=False, null_values=["", "NULL", "null", "NaN"])
-        receipt = fw.evaluate_dataframe(df, dataset_name=args.name or args.csv_path.stem, raw_bytes=raw)
+        fw = SilentDriftFirewall(
+            actor_key_prefix="github-action" if args.cmd == "ci-gate" else "cli-local",
+            column_mapping=mapping,
+        )
+        receipt = fw.evaluate_dataframe(
+            df,
+            dataset_name=args.name or args.csv_path.stem,
+            content_sha256=file_sha,
+            policy=policy,
+            baseline=baseline,
+        )
         out_dict = receipt.to_dict()
 
         if args.registry is not None:
@@ -154,6 +296,47 @@ def main(argv: list[str] | None = None) -> int:
             custom_findings = reg.evaluate_custom_rules(df, resolved)
             out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
 
+        manifest_sha256, _ = compute_file_manifest([args.csv_path])
+
+        sign_key = args.sign_key
+        if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):
+            sign_key = Path(os.environ["SILENTDRIFT_SIGNING_KEY_PATH"])
+        sign_key_pem_env = os.getenv("SILENTDRIFT_SIGNING_KEY_PEM")
+
+        if sign_key is not None or sign_key_pem_env:
+            if _require_extra("cryptography", "crypto") is None or _require_extra("rfc8785", "crypto") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            from silentdrift.attestation import sign_receipt_dsse
+
+            attestation = sign_receipt_dsse(
+                receipt,
+                private_key_pem=sign_key if sign_key is not None else str(sign_key_pem_env),
+                audited_paths=[args.csv_path],
+                schema_hash=compute_schema_hash(df),
+                policy=policy,
+                engine="polars",
+                table_uri=str(args.csv_path),
+                snapshot_id_or_version="file",
+                baseline_sha256=baseline.sha256() if baseline is not None else "",
+            )
+            if args.out_attestation is not None:
+                attestation.to_json(args.out_attestation)
+            out_dict["attestation"] = attestation.to_dict()
+
+        if args.out_metadata is not None:
+            meta = {
+                "adjudication_tier": receipt.adjudication_tier,
+                "tainted": receipt.tainted,
+                "taint_reasons": receipt.taint_reasons,
+                "manifest_sha256": manifest_sha256,
+                "snapshot_properties": {
+                    "silentdrift.tainted": "true" if receipt.tainted else "false",
+                    "silentdrift.receipt_id": receipt.receipt_id,
+                },
+            }
+            args.out_metadata.parent.mkdir(parents=True, exist_ok=True)
+            args.out_metadata.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
         if args.cmd == "ci-gate":
             gh_out = os.getenv("GITHUB_OUTPUT")
             if gh_out:
@@ -161,11 +344,13 @@ def main(argv: list[str] | None = None) -> int:
                     fh.write(f"tier={receipt.adjudication_tier}\n")
                     fh.write(f"authenticity_score={receipt.authenticity_score}\n")
                     fh.write(f"receipt_sha256={receipt.receipt_sha256}\n")
+                    fh.write(f"tainted={'true' if receipt.tainted else 'false'}\n")
             gh_sum = os.getenv("GITHUB_STEP_SUMMARY")
             if gh_sum:
                 md = (
                     f"## SilentDrift CI Gate — `{receipt.dataset_name}`\n\n"
                     f"- **Tier:** `{receipt.adjudication_tier}`\n"
+                    f"- **Tainted:** `{receipt.tainted}`\n"
                     f"- **Authenticity Score:** `{receipt.authenticity_score}`\n"
                     f"- **Rows:** `{receipt.row_count:,d}`\n"
                     f"- **Receipt SHA-256:** `{receipt.receipt_sha256}`\n"
@@ -175,8 +360,10 @@ def main(argv: list[str] | None = None) -> int:
 
         print(json.dumps(out_dict, indent=2))
         if args.fail_on_refusal and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
-            return 2
-        return 0
+            return EXIT_HARD_REFUSAL
+        if args.taint_exit_code and receipt.tainted:
+            return int(args.taint_exit_code)
+        return EXIT_OK
 
     if args.cmd == "recover-keys":
         df = pl.read_csv(args.csv_path, infer_schema=False, null_values=["", "NULL", "null", "NaN"])
@@ -195,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
                 indent=2,
             )
         )
-        return 0
+        return EXIT_OK
 
     if args.cmd == "registry":
         reg = PathologyRegistry()
@@ -204,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Exported {len(reg.signatures)} signatures to {args.export}")
         else:
             print(json.dumps(reg.list_summary(), indent=2))
-        return 0
+        return EXIT_OK
 
     if args.cmd == "create-key":
         store = AuditStore(args.db)
@@ -221,13 +408,16 @@ def main(argv: list[str] | None = None) -> int:
                 indent=2,
             )
         )
-        return 0
+        return EXIT_OK
 
     if args.cmd == "serve":
+        uvicorn = _require_extra("uvicorn", "server")
+        if uvicorn is None or _require_extra("fastapi", "server") is None:
+            return EXIT_CONFIG_MISSING_EXTRA
         uvicorn.run("silentdrift.api.app:app", host=args.host, port=args.port, reload=False)
-        return 0
+        return EXIT_OK
 
-    return 1
+    return EXIT_RUNTIME_ERROR
 
 
 if __name__ == "__main__":

@@ -2,6 +2,14 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [0.5.0] - 2026-12-10
+### Added
+- **Pure-Python Core Dependency Reduction (`pyproject.toml`):** Base `silentdrift` (`py3-none-any.whl`) now requires only `polars` and `numpy`, moving optional runtimes into lazy extras (`[crypto]`, `[iceberg]`, `[delta]`, `[mlflow]`, `[server]`, `[benchmark]`, `[all]`, `[dev]`). Missing extras exit with code `78` (`EX_CONFIG`) and print the exact `pip install "silentdrift[<extra>]"` command.
+- **DSSE v1.0 Ed25519 Attestations & Local Verification (`silentdrift.attestation`, `silentdrift verify-attestation`):** Emits standard RFC 4648 Base64 DSSE v1.0 envelopes serialized with `rfc8785` and signed with Ed25519, bound to committed file manifests (`manifest_sha256`), `schema_hash`, and `policy_hash`. Preserves backward-compatible `LEGACY_UNSIGNED_SHA256_VALID` verification for `v0.4.0` unsigned receipts and refuses signing metadata-only receipts (`input_hash_source != "content"`).
+- **Portable 1D Statistical Baseline & Forensics (`silentdrift.baseline`, `silentdrift.drift`, `silentdrift baseline create`):** Builds self-contained `baseline.json` (v1.0) profiles for IQR/MAD/std-normalized 1D Wasserstein, Laplace-smoothed PSI/TVD (skipping high-cardinality ID columns), and opt-in scale-invariant Nigrini Benford conformity (`N >= 500`, `log10(P95/P05) >= 2.0`, `n_unique >= 50`, `top5_share < 0.50`, `MAD > 0.015`). Probabilistic drift defaults to `TIER_2_PROBABILISTIC` + `tainted=True` with `--out-metadata` and opt-in `--taint-exit-code` / `--strict-taint`.
+- **Atomic SQLite `PRAGMA user_version` Migrations (`silentdrift.storage`) & FastAPI DTO Parity (`silentdrift.api.app`):** Migrates existing `v0.4.0` audit databases atomically (`v0 -> v1`) inside `BEGIN IMMEDIATE` transactions adding `schema_version`, `attestation_json`, `baseline_sha256`, and `tainted`.
+- **Parquet Support in `validate`, `ci-gate`, and `baseline create`**, plus zero-SciPy exact closed-form `df=6` chi-square in `silentdrift.firewall` and DSSE attestation logging in `silentdrift.integrations.mlflow_gate`.
+
 ## [0.4.0] - 2026-12-10
 ### Added (v0.3.0 + v0.4.0 Milestones Complete)
 - **Formal 3-Tier Primary-Key Recovery Engine (`silentdrift.pk_recovery` & `silentdrift recover-keys`)**: Recovers `DDMMYY`-corrupted/NULL monotonic keys using surviving anchor bijections and `(Order_Date, Address)` basket ties with `0.00%` Tier-1 false-link rate and `100%` Tier-3 Hard-Refusal on page-swap inversions.

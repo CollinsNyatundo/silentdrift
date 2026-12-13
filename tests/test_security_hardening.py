@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from silentdrift.api.app import MAX_UPLOAD_BYTES, _RedactingFormatter, create_app
 
-
 VALID_CSV = (
     b"Order_ID,Product,Quantity_Ordered,Price_Each,Order_Date,Purchase_Address\n"
     b"100001,Laptop,1,999.99,2024-05-01 10:00:00,\"123 Oak St, Austin, TX 78701\"\n"

@@ -21,7 +21,6 @@ from silentdrift.bak_extractor import decompress_mtf_stream
 from silentdrift.cli import main as cli_main
 from silentdrift.firewall import (
     TIER_1_DETERMINISTIC,
-    TIER_3_HARD_REFUSAL,
     resolve_columns,
 )
 from silentdrift.mutator import _int_to_ddmmyy_or_null, generate_chaos_suite

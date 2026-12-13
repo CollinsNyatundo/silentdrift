@@ -9,7 +9,7 @@ import struct
 import zlib
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 

@@ -1,0 +1,478 @@
+"""DSSE v1.0 Ed25519 cryptographic attestations and local/air-gapped verification."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import unicodedata
+from dataclasses import asdict, dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Any, Sequence
+
+import polars as pl
+
+from silentdrift.baseline import compute_schema_hash
+from silentdrift.firewall import FirewallPolicy, FirewallReceipt, _compute_receipt_hash
+
+DSSE_PAYLOAD_TYPE = "application/vnd.silentdrift.attestation+json;v=1"
+
+_LEGACY_V04_HASHED_KEYS = frozenset(
+    {
+        "receipt_id",
+        "created_at_utc",
+        "actor_key_prefix",
+        "dataset_name",
+        "input_sha256",
+        "row_count",
+        "adjudication_tier",
+        "authenticity_score",
+        "structural_hard_hits",
+        "synthetic_signal_hits",
+        "resolved_columns",
+        "findings",
+    }
+)
+_LEGACY_V04_ALLOWED_ENVELOPE_KEYS = _LEGACY_V04_HASHED_KEYS | frozenset(
+    {"elapsed_ms", "receipt_sha256", "registry_findings"}
+)
+
+
+class VerificationStatus(str, Enum):
+    VERIFIED = "VERIFIED"
+    LEGACY_UNSIGNED_SHA256_VALID = "LEGACY_UNSIGNED_SHA256_VALID"
+    SIGNATURE_INVALID = "SIGNATURE_INVALID"
+    CONTENT_MISMATCH = "CONTENT_MISMATCH"
+    SCHEMA_MISMATCH = "SCHEMA_MISMATCH"
+    POLICY_MISMATCH = "POLICY_MISMATCH"
+    MALFORMED_ENVELOPE = "MALFORMED_ENVELOPE"
+
+
+@dataclass(frozen=True)
+class DSSEAttestation:
+    payloadType: str
+    payload: str
+    signatures: list[dict[str, str]]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    def to_json(self, path: Path | str | None = None) -> str:
+        rendered = json.dumps(self.to_dict(), indent=2)
+        if path is not None:
+            out = Path(path)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(rendered, encoding="utf-8")
+        return rendered
+
+
+@dataclass(frozen=True)
+class VerificationResult:
+    status: VerificationStatus
+    keyid: str | None
+    details: str
+
+    @property
+    def ok(self) -> bool:
+        return self.status in (
+            VerificationStatus.VERIFIED,
+            VerificationStatus.LEGACY_UNSIGNED_SHA256_VALID,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status.value,
+            "ok": self.ok,
+            "keyid": self.keyid,
+            "details": self.details,
+        }
+
+
+def _require_crypto() -> tuple[Any, Any, Any]:
+    try:
+        import rfc8785
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+            Ed25519PrivateKey,
+            Ed25519PublicKey,
+        )
+    except ImportError as exc:
+        raise ImportError(
+            "Missing optional dependency 'cryptography' or 'rfc8785'. "
+            'Install with: pip install "silentdrift[crypto]"'
+        ) from exc
+    return rfc8785, serialization, (Ed25519PrivateKey, Ed25519PublicKey)
+
+
+def hash_file_chunked(path: Path | str, chunk_size: int = 1_048_576) -> tuple[int, str]:
+    """Stream a file in 1 MB chunks and return (byte_size, sha256_hex)."""
+    p = Path(path)
+    h = hashlib.sha256()
+    size = 0
+    with p.open("rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            size += len(chunk)
+            h.update(chunk)
+    return size, h.hexdigest()
+
+
+def compute_file_manifest(
+    paths: Sequence[Path | str],
+    *,
+    base_dir: Path | None = None,
+) -> tuple[str, list[dict[str, Any]]]:
+    """Compute sorted UTF-8 NFC manifest_sha256 and audited_files list over target files."""
+    entries: list[dict[str, Any]] = []
+    for raw_p in paths:
+        p = Path(raw_p)
+        if base_dir is not None:
+            try:
+                rel = p.resolve().relative_to(base_dir.resolve()).as_posix()
+            except ValueError:
+                rel = p.name
+        else:
+            rel = p.name
+        rel_nfc = unicodedata.normalize("NFC", rel)
+        byte_size, file_sha = hash_file_chunked(p)
+        entries.append(
+            {
+                "relative_path": rel_nfc,
+                "byte_size": byte_size,
+                "file_sha256": file_sha,
+            }
+        )
+
+    entries.sort(key=lambda e: (str(e["relative_path"]), int(e["byte_size"]), str(e["file_sha256"])))
+    manifest_lines = "".join(
+        f"{e['relative_path']}\t{e['byte_size']}\t{e['file_sha256']}\n" for e in entries
+    ).encode("utf-8")
+    return hashlib.sha256(manifest_lines).hexdigest(), entries
+
+
+def dsse_pae(payload_type: str, payload_bytes: bytes) -> bytes:
+    """DSSE v1.0 Pre-Authentication Encoding (PAE)."""
+    pt_bytes = payload_type.encode("utf-8")
+    prefix = f"DSSEv1 {len(pt_bytes)} ".encode("ascii") + pt_bytes + f" {len(payload_bytes)} ".encode("ascii")
+    return prefix + payload_bytes
+
+
+def _load_pem_bytes(source: Path | str | bytes) -> bytes:
+    if isinstance(source, bytes):
+        return source
+    p = Path(source)
+    if p.exists() and p.is_file():
+        return p.read_bytes()
+    return str(source).encode("utf-8")
+
+
+def _compute_keyid(public_key: Any, serialization: Any) -> str:
+    spki_der = public_key.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return hashlib.sha256(spki_der).hexdigest()[:16]
+
+
+def sign_receipt_dsse(
+    receipt: FirewallReceipt,
+    *,
+    private_key_pem: Path | str | bytes,
+    audited_paths: Sequence[Path | str],
+    schema_hash: str,
+    policy: FirewallPolicy | None = None,
+    engine: str = "polars",
+    table_uri: str = "",
+    snapshot_id_or_version: str = "file",
+    baseline_sha256: str = "",
+    base_dir: Path | None = None,
+) -> DSSEAttestation:
+    """Emit a DSSE v1.0 Ed25519 attestation bound to committed file bytes and policy/schema hashes."""
+    if receipt.input_hash_source != "content":
+        raise ValueError(
+            "Refusing to sign a metadata-only receipt (input_hash_source != 'content'). "
+            "Provide raw file bytes or committed file paths to prevent TOCTOU bypass."
+        )
+    if not audited_paths:
+        raise ValueError("audited_paths must contain at least one committed file.")
+
+    rfc8785, serialization, (ed25519_priv_cls, _) = _require_crypto()
+    priv_key = serialization.load_pem_private_key(_load_pem_bytes(private_key_pem), password=None)
+    if not isinstance(priv_key, ed25519_priv_cls):
+        raise ValueError("Only Ed25519 private keys are supported for SilentDrift DSSE attestations.")
+
+    manifest_sha256, audited_files = compute_file_manifest(audited_paths, base_dir=base_dir)
+    active_policy = policy or FirewallPolicy()
+    from silentdrift import __version__
+
+    statement: dict[str, Any] = {
+        "schema_version": "1.0",
+        "engine": engine,
+        "table_uri": table_uri or receipt.dataset_name,
+        "snapshot_id_or_version": str(snapshot_id_or_version),
+        "manifest_sha256": manifest_sha256,
+        "audited_files": audited_files,
+        "policy_hash": active_policy.policy_hash(),
+        "schema_hash": schema_hash,
+        "baseline_sha256": baseline_sha256,
+        "tool_version": __version__,
+        "receipt": receipt.to_dict(),
+    }
+
+    payload_bytes: bytes = rfc8785.dumps(statement)
+    pae = dsse_pae(DSSE_PAYLOAD_TYPE, payload_bytes)
+    sig_bytes = priv_key.sign(pae)
+    keyid = _compute_keyid(priv_key.public_key(), serialization)
+
+    return DSSEAttestation(
+        payloadType=DSSE_PAYLOAD_TYPE,
+        payload=base64.b64encode(payload_bytes).decode("ascii"),
+        signatures=[
+            {
+                "keyid": keyid,
+                "sig": base64.b64encode(sig_bytes).decode("ascii"),
+            }
+        ],
+    )
+
+
+def _compute_target_schema_hash(file_paths: Sequence[Path]) -> str:
+    first = file_paths[0]
+    suffix = first.suffix.lower()
+    if suffix == ".parquet":
+        df = pl.read_parquet(first, n_rows=1)
+    else:
+        df = pl.read_csv(
+            first,
+            infer_schema=False,
+            ignore_errors=False,
+            n_rows=1,
+            null_values=["", "NULL", "null", "NaN"],
+        )
+    return compute_schema_hash(df)
+
+
+def _verify_legacy_v04_receipt(raw: dict[str, Any], require_signed: bool) -> VerificationResult:
+    if require_signed:
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details="Unsigned legacy v0.4.0 receipt rejected because --require-signed was specified.",
+        )
+    extra_keys = set(raw.keys()) - _LEGACY_V04_ALLOWED_ENVELOPE_KEYS
+    if extra_keys:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Legacy receipt contains unallowlisted keys: {sorted(extra_keys)}",
+        )
+    missing = _LEGACY_V04_HASHED_KEYS - set(raw.keys())
+    if missing or "receipt_sha256" not in raw:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Legacy receipt missing required fields: {sorted(missing)}",
+        )
+    base_payload = {k: raw[k] for k in _LEGACY_V04_HASHED_KEYS}
+    expected_sha = _compute_receipt_hash(base_payload)
+    if expected_sha != str(raw["receipt_sha256"]):
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid=None,
+            details="Legacy v0.4.0 receipt_sha256 does not match canonical payload.",
+        )
+    return VerificationResult(
+        status=VerificationStatus.LEGACY_UNSIGNED_SHA256_VALID,
+        keyid=None,
+        details="Verified legacy v0.4.0 unsigned receipt SHA-256 integrity (no Ed25519 signature).",
+    )
+
+
+def verify_attestation(
+    attestation_path: Path | str,
+    target_path: Path | str,
+    *,
+    public_key_pem: Path | str | bytes | None = None,
+    expected_policy: FirewallPolicy | None = None,
+    require_signed: bool = False,
+) -> VerificationResult:
+    """Verify a DSSE v1.0 Ed25519 attestation (or legacy v0.4.0 receipt) locally against target bytes."""
+    try:
+        raw = json.loads(Path(attestation_path).read_text(encoding="utf-8"))
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Failed to parse attestation JSON: {exc}",
+        )
+
+    if not isinstance(raw, dict):
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Attestation JSON root must be an object.",
+        )
+
+    if "payloadType" not in raw and "signatures" not in raw:
+        return _verify_legacy_v04_receipt(raw, require_signed=require_signed)
+
+    if public_key_pem is None:
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details="A PEM --public-key is required to verify signed DSSE attestations.",
+        )
+
+    _, serialization, (_, ed25519_pub_cls) = _require_crypto()
+    try:
+        pub_key = serialization.load_pem_public_key(_load_pem_bytes(public_key_pem))
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details=f"Failed to load Ed25519 public key PEM: {exc}",
+        )
+    if not isinstance(pub_key, ed25519_pub_cls):
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details="Provided public key is not an Ed25519 key.",
+        )
+
+    payload_type = raw.get("payloadType")
+    payload_b64 = raw.get("payload")
+    signatures = raw.get("signatures")
+    if (
+        payload_type != DSSE_PAYLOAD_TYPE
+        or not isinstance(payload_b64, str)
+        or not isinstance(signatures, list)
+        or len(signatures) == 0
+    ):
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Invalid DSSE v1.0 envelope structure or unsupported payloadType.",
+        )
+
+    try:
+        payload_bytes = base64.b64decode(payload_b64, validate=True)
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"DSSE payload is not valid standard RFC 4648 Base64: {exc}",
+        )
+
+    pae = dsse_pae(payload_type, payload_bytes)
+    expected_keyid = _compute_keyid(pub_key, serialization)
+    sig_verified = False
+    matched_keyid: str | None = None
+    for sig_entry in signatures:
+        if not isinstance(sig_entry, dict) or "sig" not in sig_entry:
+            continue
+        try:
+            sig_raw = base64.b64decode(str(sig_entry["sig"]), validate=True)
+            pub_key.verify(sig_raw, pae)
+            sig_verified = True
+            matched_keyid = str(sig_entry.get("keyid", expected_keyid))
+            break
+        except Exception:
+            continue
+
+    if not sig_verified:
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=expected_keyid,
+            details="Ed25519 signature verification failed.",
+        )
+
+    try:
+        statement = json.loads(payload_bytes.decode("utf-8"))
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=matched_keyid,
+            details=f"Decoded DSSE payload is not valid JSON: {exc}",
+        )
+
+    audited_files = statement.get("audited_files")
+    if not isinstance(audited_files, list) or len(audited_files) == 0:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=matched_keyid,
+            details="Attestation payload missing audited_files manifest.",
+        )
+
+    target = Path(target_path)
+    resolved_files: list[Path] = []
+    base_dir: Path | None = None
+    if target.is_file():
+        if len(audited_files) != 1:
+            return VerificationResult(
+                status=VerificationStatus.CONTENT_MISMATCH,
+                keyid=matched_keyid,
+                details=f"Expected {len(audited_files)} audited files, got single file '{target}'.",
+            )
+        resolved_files = [target]
+    elif target.is_dir():
+        base_dir = target
+        for entry in audited_files:
+            rel = str(entry.get("relative_path", ""))
+            candidate = target / rel
+            if not candidate.is_file():
+                return VerificationResult(
+                    status=VerificationStatus.CONTENT_MISMATCH,
+                    keyid=matched_keyid,
+                    details=f"Audited file missing on disk: '{candidate}'.",
+                )
+            resolved_files.append(candidate)
+    else:
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid=matched_keyid,
+            details=f"Target path does not exist: '{target}'.",
+        )
+
+    actual_manifest_sha, actual_entries = compute_file_manifest(resolved_files, base_dir=base_dir)
+    # If single file was renamed on disk, compare content SHA-256 + byte_size if relative_path matches
+    if actual_manifest_sha != str(statement.get("manifest_sha256", "")):
+        # Also catch exact byte/hash tampering cleanly
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid=matched_keyid,
+            details=(
+                f"Manifest SHA-256 mismatch (expected {statement.get('manifest_sha256')}, "
+                f"computed {actual_manifest_sha}; files={len(actual_entries)})."
+            ),
+        )
+
+    actual_schema_hash = _compute_target_schema_hash(resolved_files)
+    if actual_schema_hash != str(statement.get("schema_hash", "")):
+        return VerificationResult(
+            status=VerificationStatus.SCHEMA_MISMATCH,
+            keyid=matched_keyid,
+            details=(
+                f"Schema hash mismatch (expected {statement.get('schema_hash')}, "
+                f"computed {actual_schema_hash})."
+            ),
+        )
+
+    if expected_policy is not None:
+        if expected_policy.policy_hash() != str(statement.get("policy_hash", "")):
+            return VerificationResult(
+                status=VerificationStatus.POLICY_MISMATCH,
+                keyid=matched_keyid,
+                details=(
+                    f"Policy hash mismatch (expected {expected_policy.policy_hash()}, "
+                    f"attested {statement.get('policy_hash')})."
+                ),
+            )
+
+    return VerificationResult(
+        status=VerificationStatus.VERIFIED,
+        keyid=matched_keyid,
+        details=f"DSSE v1.0 Ed25519 signature, manifest ({len(resolved_files)} file(s)), and schema verified.",
+    )

@@ -70,6 +70,10 @@ class ValidationReceiptDTO(BaseModel):
     authenticity_score: float
     findings: list[FindingDTO]
     receipt_sha256: str
+    schema_version: str = "0.4.0"
+    attestation_json: str | None = None
+    baseline_sha256: str | None = None
+    tainted: bool = False
 
 
 class JsonBatchValidateRequest(BaseModel):
@@ -128,7 +132,11 @@ def create_app(
     store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
     limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
     metrics = SilentDriftMetrics()
-    scorecard_file = Path(scorecard_path or os.getenv("SILENTDRIFT_SCORECARD_PATH", "benchmarks/latest_scorecard.json"))
+    scorecard_file = Path(
+        scorecard_path
+        if scorecard_path is not None
+        else os.getenv("SILENTDRIFT_SCORECARD_PATH", "benchmarks/latest_scorecard.json")
+    )
 
     app.state.audit_store = store
     app.state.rate_limiter = limiter
@@ -274,6 +282,8 @@ def create_app(
             authenticity_score=receipt.authenticity_score,
             findings=[FindingDTO(**f.__dict__) for f in receipt.findings],
             receipt_sha256=receipt.receipt_sha256,
+            schema_version=receipt.schema_version,
+            tainted=receipt.tainted,
         )
         if strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())
@@ -310,6 +320,8 @@ def create_app(
             authenticity_score=receipt.authenticity_score,
             findings=[FindingDTO(**f.__dict__) for f in receipt.findings],
             receipt_sha256=receipt.receipt_sha256,
+            schema_version=receipt.schema_version,
+            tainted=receipt.tainted,
         )
         if payload.strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())

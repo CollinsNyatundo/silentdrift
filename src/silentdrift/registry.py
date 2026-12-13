@@ -127,7 +127,6 @@ class PathologyRegistry:
     ) -> list[DetectorFinding]:
         """Run non-builtin community rules (negative_amount, future_date, duplicate_key)."""
         findings: list[DetectorFinding] = []
-        n = max(len(df), 1)
         max_valid_year = datetime.date.today().year + 1
 
         for sig in self.signatures:

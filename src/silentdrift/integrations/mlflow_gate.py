@@ -1,14 +1,18 @@
-"""MLflow pre-training data-authenticity gate."""
+"""MLflow pre-training data-authenticity gate with optional DSSE v1.0 attestation logging."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import polars as pl
 
+from silentdrift.attestation import hash_file_chunked
+from silentdrift.baseline import BaselineBundle, compute_schema_hash
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
     BatchQuarantinedError,
+    FirewallPolicy,
     FirewallReceipt,
     SilentDriftFirewall,
 )
@@ -19,14 +23,49 @@ def validate_mlflow_training_data(
     dataset_name: str,
     block_on_tier3: bool = True,
     mlflow_module: Any | None = None,
+    policy: FirewallPolicy | None = None,
+    baseline: BaselineBundle | None = None,
+    sign_key_pem: Path | str | bytes | None = None,
+    source_path: Path | str | None = None,
 ) -> FirewallReceipt:
-    """Evaluate training data and log authenticity telemetry to the active MLflow run."""
+    """Evaluate training data, log authenticity telemetry and optional DSSE attestation to MLflow."""
+    content_sha256: str | None = None
+    if source_path is not None:
+        _, content_sha256 = hash_file_chunked(source_path)
+
     fw = SilentDriftFirewall(actor_key_prefix="mlflow-gate")
-    receipt = fw.evaluate_dataframe(df, dataset_name=dataset_name, raise_on_refusal=False)
+    receipt = fw.evaluate_dataframe(
+        df,
+        dataset_name=dataset_name,
+        raise_on_refusal=False,
+        policy=policy,
+        baseline=baseline,
+        content_sha256=content_sha256,
+    )
+
+    attestation_dict: dict[str, Any] | None = None
+    if sign_key_pem is not None:
+        if source_path is None:
+            raise ValueError("source_path is required when sign_key_pem is provided to prevent metadata-only signing.")
+        from silentdrift.attestation import sign_receipt_dsse
+
+        attestation = sign_receipt_dsse(
+            receipt,
+            private_key_pem=sign_key_pem,
+            audited_paths=[source_path],
+            schema_hash=compute_schema_hash(df),
+            policy=policy,
+            engine="polars",
+            table_uri=str(source_path),
+            snapshot_id_or_version="file",
+            baseline_sha256=baseline.sha256() if baseline is not None else "",
+        )
+        attestation_dict = attestation.to_dict()
 
     if mlflow_module is None:
         try:
             import mlflow as _mlflow
+
             mlflow_module = _mlflow
         except ImportError:
             mlflow_module = None
@@ -38,6 +77,12 @@ def validate_mlflow_training_data(
         mlflow_module.set_tag("silentdrift.adjudication_tier", receipt.adjudication_tier)
         mlflow_module.set_tag("silentdrift.receipt_id", receipt.receipt_id)
         mlflow_module.set_tag("silentdrift.receipt_sha256", receipt.receipt_sha256)
+        mlflow_module.set_tag("silentdrift.schema_version", receipt.schema_version)
+        mlflow_module.set_tag("silentdrift.tainted", "true" if receipt.tainted else "false")
+        if baseline is not None:
+            mlflow_module.set_tag("silentdrift.baseline_sha256", baseline.sha256())
+        if attestation_dict is not None and hasattr(mlflow_module, "log_dict"):
+            mlflow_module.log_dict(attestation_dict, "silentdrift_attestation.dsse.json")
 
     if block_on_tier3 and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
         raise BatchQuarantinedError(receipt)

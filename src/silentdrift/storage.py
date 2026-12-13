@@ -1,4 +1,4 @@
-"""Parameterized SQLite WAL audit receipt and hashed API-key store."""
+"""Parameterized SQLite WAL audit receipt and hashed API-key store with atomic migrations."""
 
 from __future__ import annotations
 
@@ -11,9 +11,50 @@ import sqlite3
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from silentdrift.firewall import FirewallReceipt
+
+LATEST_SCHEMA_VERSION = 1
+
+_BASE_DDL_STATEMENTS: tuple[str, ...] = (
+    """
+    CREATE TABLE IF NOT EXISTS api_keys (
+        key_id TEXT PRIMARY KEY,
+        key_prefix TEXT NOT NULL,
+        key_hash TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL,
+        is_active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+    )
+    """,
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)",
+    """
+    CREATE TABLE IF NOT EXISTS audit_receipts (
+        receipt_id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        actor_key_prefix TEXT NOT NULL,
+        dataset_name TEXT NOT NULL,
+        input_sha256 TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        adjudication_tier TEXT NOT NULL,
+        authenticity_score REAL NOT NULL,
+        findings_json TEXT NOT NULL,
+        receipt_sha256 TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_receipts_created ON audit_receipts(created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_receipts_owner ON audit_receipts(actor_key_prefix)",
+)
+
+_MIGRATIONS: dict[int, tuple[str, ...]] = {
+    1: (
+        "ALTER TABLE audit_receipts ADD COLUMN schema_version TEXT NOT NULL DEFAULT '0.4.0'",
+        "ALTER TABLE audit_receipts ADD COLUMN attestation_json TEXT",
+        "ALTER TABLE audit_receipts ADD COLUMN baseline_sha256 TEXT",
+        "ALTER TABLE audit_receipts ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -31,43 +72,38 @@ class AuditStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
-        con = sqlite3.connect(str(self.db_path), timeout=10.0)
+    def _connect(
+        self,
+        *,
+        isolation_level: Literal["DEFERRED", "IMMEDIATE", "EXCLUSIVE"] | None = "DEFERRED",
+    ) -> sqlite3.Connection:
+        con = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=isolation_level)
         con.row_factory = sqlite3.Row
         con.execute("PRAGMA journal_mode=WAL;")
         con.execute("PRAGMA foreign_keys=ON;")
         return con
 
     def _init_schema(self) -> None:
-        with self._connect() as con:
-            con.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS api_keys (
-                    key_id TEXT PRIMARY KEY,
-                    key_prefix TEXT NOT NULL,
-                    key_hash TEXT NOT NULL UNIQUE,
-                    scopes TEXT NOT NULL,
-                    is_active INTEGER NOT NULL DEFAULT 1,
-                    created_at TEXT NOT NULL
-                );
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
-
-                CREATE TABLE IF NOT EXISTS audit_receipts (
-                    receipt_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    actor_key_prefix TEXT NOT NULL,
-                    dataset_name TEXT NOT NULL,
-                    input_sha256 TEXT NOT NULL,
-                    row_count INTEGER NOT NULL,
-                    adjudication_tier TEXT NOT NULL,
-                    authenticity_score REAL NOT NULL,
-                    findings_json TEXT NOT NULL,
-                    receipt_sha256 TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_receipts_created ON audit_receipts(created_at DESC);
-                CREATE INDEX IF NOT EXISTS idx_receipts_owner ON audit_receipts(actor_key_prefix);
-                """
-            )
+        con = self._connect(isolation_level=None)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                for stmt in _BASE_DDL_STATEMENTS:
+                    con.execute(stmt)
+                row = con.execute("PRAGMA user_version").fetchone()
+                current_version = int(row[0]) if row is not None else 0
+                for target_version in sorted(_MIGRATIONS):
+                    if current_version < target_version:
+                        for ddl in _MIGRATIONS[target_version]:
+                            con.execute(ddl)
+                        con.execute(f"PRAGMA user_version = {target_version}")
+                        current_version = target_version
+                con.execute("COMMIT")
+            except Exception:
+                con.execute("ROLLBACK")
+                raise
+        finally:
+            con.close()
 
     @staticmethod
     def hash_api_key(raw_key: str) -> str:
@@ -112,15 +148,21 @@ class AuditStore:
             scopes=scopes,
         )
 
-    def save_receipt(self, receipt: FirewallReceipt) -> None:
+    def save_receipt(
+        self,
+        receipt: FirewallReceipt,
+        attestation_json: str | None = None,
+        baseline_sha256: str | None = None,
+    ) -> None:
         with self._connect() as con:
             con.execute(
                 """
                 INSERT INTO audit_receipts (
                     receipt_id, created_at, actor_key_prefix, dataset_name,
                     input_sha256, row_count, adjudication_tier, authenticity_score,
-                    findings_json, receipt_sha256
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    findings_json, receipt_sha256, schema_version, attestation_json,
+                    baseline_sha256, tainted
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     receipt.receipt_id,
@@ -133,6 +175,10 @@ class AuditStore:
                     receipt.authenticity_score,
                     json.dumps([f.__dict__ for f in receipt.findings]),
                     receipt.receipt_sha256,
+                    receipt.schema_version,
+                    attestation_json,
+                    baseline_sha256,
+                    int(receipt.tainted),
                 ),
             )
 
@@ -160,4 +206,8 @@ class AuditStore:
             "authenticity_score": float(row["authenticity_score"]),
             "findings": json.loads(str(row["findings_json"])),
             "receipt_sha256": str(row["receipt_sha256"]),
+            "schema_version": str(row["schema_version"]),
+            "attestation_json": row["attestation_json"],
+            "baseline_sha256": row["baseline_sha256"],
+            "tainted": bool(row["tainted"]),
         }

@@ -7,20 +7,53 @@ on:
     branches: [main]
 
 jobs:
-  test-and-build:
+  test-and-lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install dependencies
+      - name: Install full extras and dev dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,mlflow]"
-      - name: Run full pytest suite (Chaos Benchmark, ROC, 75-Vuln Security Tests)
-        run: pytest -v
+          pip install -e ".[all,dev]"
+      - name: Static analysis (ruff & mypy)
+        run: |
+          ruff check src tests
+          mypy src/silentdrift
+      - name: Run full pytest suite with coverage gate
+        run: |
+          python -m coverage run --branch --source=src/silentdrift -m pytest -v
+          python -m coverage report -m \
+            --include="src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py" \
+            --fail-under=85
       - name: Verify CLI entrypoint
         run: silentdrift --version
-      - name: Build wheel and sdist
-        run: python -m build
+      - name: Build pure-Python wheel and sdist
+        run: |
+          python -m build
+          ls dist/*-py3-none-any.whl
+
+  no-extras-pure-wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build and install base wheel with zero extras
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+          python -m venv /tmp/clean-venv
+          /tmp/clean-venv/bin/pip install dist/*-py3-none-any.whl
+      - name: Verify core CLI works and uninstalled extras exit 78
+        run: |
+          /tmp/clean-venv/bin/silentdrift --version
+          /tmp/clean-venv/bin/python -c "import silentdrift; print(silentdrift.__version__)"
+          set +e
+          /tmp/clean-venv/bin/silentdrift serve
+          code=$?
+          set -e
+          test "$code" -eq 78
