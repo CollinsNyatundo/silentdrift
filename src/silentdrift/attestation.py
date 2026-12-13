@@ -105,11 +105,28 @@ def _require_crypto() -> tuple[Any, Any, Any]:
     return rfc8785, serialization, (Ed25519PrivateKey, Ed25519PublicKey)
 
 
-def hash_file_chunked(path: Path | str, chunk_size: int = 1_048_576) -> tuple[int, str]:
-    """Stream a file in 1 MB chunks and return (byte_size, sha256_hex)."""
-    p = Path(path)
+def hash_file_chunked(
+    path: Path | str,
+    chunk_size: int = 1_048_576,
+    *,
+    storage_options: dict[str, Any] | None = None,
+) -> tuple[int, str]:
+    """Stream a local file or remote URI (s3/gs/abfs/memory) in 1 MB chunks and return (byte_size, sha256_hex)."""
+    from silentdrift.lakehouse._uris import is_remote_uri, open_binary_stream
+
     h = hashlib.sha256()
     size = 0
+    if is_remote_uri(path):
+        with open_binary_stream(path, storage_options=storage_options) as fh:
+            while True:
+                chunk = fh.read(chunk_size)
+                if not chunk:
+                    break
+                size += len(chunk)
+                h.update(chunk)
+        return size, h.hexdigest()
+
+    p = Path(path)
     with p.open("rb") as fh:
         while True:
             chunk = fh.read(chunk_size)
@@ -123,21 +140,32 @@ def hash_file_chunked(path: Path | str, chunk_size: int = 1_048_576) -> tuple[in
 def compute_file_manifest(
     paths: Sequence[Path | str],
     *,
-    base_dir: Path | None = None,
+    base_dir: Path | str | None = None,
+    storage_options: dict[str, Any] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Compute sorted UTF-8 NFC manifest_sha256 and audited_files list over target files."""
+    """Compute sorted UTF-8 NFC manifest_sha256 and audited_files list over local files or cloud URIs."""
+    from silentdrift.lakehouse._uris import is_remote_uri
+
     entries: list[dict[str, Any]] = []
     for raw_p in paths:
-        p = Path(raw_p)
-        if base_dir is not None:
-            try:
-                rel = p.resolve().relative_to(base_dir.resolve()).as_posix()
-            except ValueError:
-                rel = p.name
+        if is_remote_uri(raw_p):
+            s_uri = str(raw_p)
+            if base_dir is not None and is_remote_uri(base_dir):
+                prefix = str(base_dir).rstrip("/") + "/"
+                rel = s_uri[len(prefix) :] if s_uri.startswith(prefix) else s_uri.rsplit("/", 1)[-1]
+            else:
+                rel = s_uri.rsplit("/", 1)[-1]
         else:
-            rel = p.name
+            p = Path(raw_p)
+            if base_dir is not None and not is_remote_uri(base_dir):
+                try:
+                    rel = p.resolve().relative_to(Path(base_dir).resolve()).as_posix()
+                except ValueError:
+                    rel = p.name
+            else:
+                rel = p.name
         rel_nfc = unicodedata.normalize("NFC", rel)
-        byte_size, file_sha = hash_file_chunked(p)
+        byte_size, file_sha = hash_file_chunked(raw_p, storage_options=storage_options)
         entries.append(
             {
                 "relative_path": rel_nfc,
@@ -188,7 +216,8 @@ def sign_receipt_dsse(
     table_uri: str = "",
     snapshot_id_or_version: str = "file",
     baseline_sha256: str = "",
-    base_dir: Path | None = None,
+    base_dir: Path | str | None = None,
+    storage_options: dict[str, Any] | None = None,
 ) -> DSSEAttestation:
     """Emit a DSSE v1.0 Ed25519 attestation bound to committed file bytes and policy/schema hashes."""
     if receipt.input_hash_source != "content":
@@ -204,7 +233,11 @@ def sign_receipt_dsse(
     if not isinstance(priv_key, ed25519_priv_cls):
         raise ValueError("Only Ed25519 private keys are supported for SilentDrift DSSE attestations.")
 
-    manifest_sha256, audited_files = compute_file_manifest(audited_paths, base_dir=base_dir)
+    manifest_sha256, audited_files = compute_file_manifest(
+        audited_paths,
+        base_dir=base_dir,
+        storage_options=storage_options,
+    )
     active_policy = policy or FirewallPolicy()
     from silentdrift import __version__
 

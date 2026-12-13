@@ -23,7 +23,12 @@ from silentdrift.firewall import (
     SilentDriftFirewall,
     resolve_columns,
 )
-from silentdrift.lakehouse._streaming import MemoryBudgetExceededError, audit_files_streaming
+from silentdrift.lakehouse._streaming import (
+    MemoryBudgetExceededError,
+    _iter_csv_byte_chunks,
+    audit_files_streaming,
+)
+from silentdrift.lakehouse._uris import is_remote_uri
 from silentdrift.mutator import generate_chaos_suite
 from silentdrift.pk_recovery import recover_primary_keys
 from silentdrift.registry import PathologyRegistry
@@ -48,15 +53,42 @@ def _require_extra(module_name: str, extra_name: str) -> Any | None:
         return None
 
 
-def _load_dataset_frame(path: Path) -> pl.DataFrame:
-    if path.suffix.lower() == ".parquet":
-        return pl.read_parquet(path)
-    return pl.read_csv(
-        path,
-        infer_schema=False,
-        ignore_errors=False,
-        null_values=["", "NULL", "null", "NaN"],
+def _parse_storage_options(raw: str | None) -> dict[str, Any] | None:
+    """Load optional object-store credentials/settings from a JSON file path or JSON literal."""
+    if raw is None:
+        return None
+    cand = Path(raw)
+    text = cand.read_text(encoding="utf-8") if cand.is_file() else raw
+    loaded = json.loads(text)
+    if not isinstance(loaded, dict):
+        raise ValueError("--storage-options must decode to a JSON object.")
+    return loaded
+
+
+def _load_dataset_frame(
+    path: Path | str,
+    *,
+    delimiter: str = ",",
+    encoding: str = "utf8",
+    comment_prefix: str | None = None,
+    storage_options: dict[str, Any] | None = None,
+) -> pl.DataFrame:
+    target_str = str(path)
+    if target_str.lower().split("?")[0].endswith(".parquet"):
+        return pl.read_parquet(target_str, storage_options=storage_options)
+    chunks = list(
+        _iter_csv_byte_chunks(
+            path,
+            max_memory_mb=256,
+            delimiter=delimiter,
+            encoding=encoding,
+            comment_prefix=comment_prefix,
+            storage_options=storage_options,
+        )
     )
+    if chunks:
+        return chunks[0] if len(chunks) == 1 else pl.concat(chunks, how="vertical_relaxed")
+    return pl.DataFrame()
 
 
 def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
@@ -111,6 +143,20 @@ def _add_validation_flags(
         default=default_max_memory_mb,
         help="Stream input under this RAM ceiling in MB (auto-enabled at 256 MB for files >=64 MB)",
     )
+    parser.add_argument("--delimiter", type=str, default=",", help="CSV field delimiter (default: ',')")
+    parser.add_argument(
+        "--encoding",
+        type=str,
+        default="utf8",
+        help="CSV character encoding (e.g. utf8, latin1, cp1252, utf-16)",
+    )
+    parser.add_argument("--comment-prefix", type=str, default=None, help="Skip CSV lines starting with prefix")
+    parser.add_argument(
+        "--storage-options",
+        type=str,
+        default=None,
+        help="JSON object or file path with object-store options for s3://, gs://, abfs://, memory:// URIs",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,8 +185,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Target engine(s): legacy (duckdb,polars,pandas), all (5 engines), or single isolated engine",
     )
 
-    p_val = sub.add_parser("validate", help="Evaluate any CSV or Parquet file through the O(N) Data-Forensics Firewall")
-    p_val.add_argument("csv_path", type=Path)
+    p_val = sub.add_parser("validate", help="Evaluate any CSV or Parquet file (local or URI) through the O(N) Data-Forensics Firewall")
+    p_val.add_argument("csv_path", type=str)
     p_val.add_argument("--name", type=str, default=None)
     p_val.add_argument("--id-col", type=str, default=None)
     p_val.add_argument("--price-col", type=str, default=None)
@@ -151,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
     _add_validation_flags(p_val)
 
     p_ci = sub.add_parser("ci-gate", help="GitHub Actions PR gate emitting step summary & action outputs")
-    p_ci.add_argument("csv_path", type=Path)
+    p_ci.add_argument("csv_path", type=str)
     p_ci.add_argument("--name", type=str, default="ci-dataset")
     p_ci.add_argument("--registry", type=Path, default=None)
     p_ci.add_argument("--fail-on-refusal", action="store_true")
@@ -296,6 +342,7 @@ def main(argv: list[str] | None = None) -> int:
             if _require_extra("cryptography", "crypto") is None or _require_extra("rfc8785", "crypto") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
 
+        storage_opts = _parse_storage_options(args.storage_options)
         if args.gate_cmd == "iceberg":
             if _require_extra("pyiceberg", "iceberg") is None or _require_extra("pyarrow", "iceberg") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
@@ -311,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
                 baseline=baseline,
                 sign_key_pem=resolved_sign_key,
                 max_memory_mb=args.max_memory_mb,
+                storage_options=storage_opts,
             )
         elif args.gate_cmd == "delta":
             if _require_extra("deltalake", "delta") is None or _require_extra("pyarrow", "delta") is None:
@@ -324,6 +372,7 @@ def main(argv: list[str] | None = None) -> int:
                 baseline=baseline,
                 sign_key_pem=resolved_sign_key,
                 max_memory_mb=args.max_memory_mb,
+                storage_options=storage_opts,
             )
         else:
             return EXIT_RUNTIME_ERROR
@@ -363,7 +412,16 @@ def main(argv: list[str] | None = None) -> int:
             )
         baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
         reg = PathologyRegistry.from_json(args.registry) if args.registry is not None else None
-        _, file_sha = hash_file_chunked(args.csv_path)
+        storage_opts = _parse_storage_options(args.storage_options)
+        raw_target = str(args.csv_path)
+        remote = is_remote_uri(raw_target)
+        target_obj: Path | str = raw_target if remote else Path(raw_target)
+
+        try:
+            _, file_sha = hash_file_chunked(target_obj, storage_options=storage_opts)
+        except Exception as exc:
+            print(f"Input read error: {exc}", file=sys.stderr)
+            return EXIT_RUNTIME_ERROR
 
         mapping = (
             ColumnMapping(
@@ -376,17 +434,24 @@ def main(argv: list[str] | None = None) -> int:
             else None
         )
         actor_prefix = "github-action" if args.cmd == "ci-gate" else "cli-local"
-        dataset_label = args.name or args.csv_path.stem
-        file_size = args.csv_path.stat().st_size
-        should_stream = args.max_memory_mb is not None or file_size >= AUTO_STREAM_FILE_BYTES
+        dataset_label = args.name or (
+            raw_target.rstrip("/").rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            if remote
+            else Path(raw_target).stem
+        )
+        should_stream = (
+            remote
+            or args.max_memory_mb is not None
+            or Path(raw_target).stat().st_size >= AUTO_STREAM_FILE_BYTES
+        )
 
         if should_stream:
             budget_mb = int(args.max_memory_mb) if args.max_memory_mb is not None else 256
             try:
                 gate_res = audit_files_streaming(
-                    [args.csv_path],
+                    [target_obj],
                     engine="polars",
-                    table_uri=str(args.csv_path),
+                    table_uri=raw_target,
                     snapshot_id_or_version="file",
                     policy=policy,
                     baseline=baseline,
@@ -397,9 +462,13 @@ def main(argv: list[str] | None = None) -> int:
                     content_sha256_override=file_sha,
                     dataset_name_override=dataset_label,
                     registry=reg,
+                    storage_options=storage_opts,
+                    delimiter=args.delimiter,
+                    encoding=args.encoding,
+                    comment_prefix=args.comment_prefix,
                 )
-            except MemoryBudgetExceededError as exc:
-                print(f"Memory budget exceeded: {exc}", file=sys.stderr)
+            except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
+                print(f"Validation/streaming error: {exc}", file=sys.stderr)
                 return EXIT_RUNTIME_ERROR
             receipt = gate_res.receipt
             schema_hash = str(gate_res.metadata["schema_hash"])
@@ -407,7 +476,17 @@ def main(argv: list[str] | None = None) -> int:
             if "registry_findings" in gate_res.metadata:
                 out_dict["registry_findings"] = gate_res.metadata["registry_findings"]
         else:
-            df = _load_dataset_frame(args.csv_path)
+            try:
+                df = _load_dataset_frame(
+                    target_obj,
+                    delimiter=args.delimiter,
+                    encoding=args.encoding,
+                    comment_prefix=args.comment_prefix,
+                    storage_options=storage_opts,
+                )
+            except (ValueError, pl.exceptions.ComputeError) as exc:
+                print(f"CSV/Parquet parse error: {exc}", file=sys.stderr)
+                return EXIT_RUNTIME_ERROR
             schema_hash = compute_schema_hash(df)
             fw = SilentDriftFirewall(
                 actor_key_prefix=actor_prefix,
@@ -426,7 +505,7 @@ def main(argv: list[str] | None = None) -> int:
                 custom_findings = reg.evaluate_custom_rules(df, resolved)
                 out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
 
-        manifest_sha256, _ = compute_file_manifest([args.csv_path])
+        manifest_sha256, _ = compute_file_manifest([target_obj], storage_options=storage_opts)
 
         sign_key = args.sign_key
         if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):
@@ -441,13 +520,14 @@ def main(argv: list[str] | None = None) -> int:
             attestation = sign_receipt_dsse(
                 receipt,
                 private_key_pem=sign_key if sign_key is not None else str(sign_key_pem_env),
-                audited_paths=[args.csv_path],
+                audited_paths=[target_obj],
                 schema_hash=schema_hash,
                 policy=policy,
                 engine="polars",
-                table_uri=str(args.csv_path),
+                table_uri=raw_target,
                 snapshot_id_or_version="file",
                 baseline_sha256=baseline.sha256() if baseline is not None else "",
+                storage_options=storage_opts,
             )
             if args.out_attestation is not None:
                 attestation.to_json(args.out_attestation)

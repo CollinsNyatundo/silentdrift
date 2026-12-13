@@ -17,12 +17,17 @@
 - [x] Apache Iceberg append-only snapshot/branch diff gate (`silentdrift[iceberg]`) and Delta Lake pre-write refusal + `_delta_log/{version:020d}.json` incremental commit diff gate (`silentdrift[delta]`).
 - [x] Isolated 5-engine chaos benchmark (`DuckDB`, `Polars`, `Pandas`, `DataFusion`, `SQLite`), `scripts/aggregate_leaderboard.py`, least-privilege `.github/workflows/chaos-leaderboard.yml`, and dynamic 5-engine `web/index.html`.
 
-## v1.0.0 — SemVer Freeze & Production Stabilization (Current Release)
+## v1.0.0 — SemVer Freeze & Production Stabilization (Completed)
 - [x] Frozen public Python API (`silentdrift.__all__`), CLI exit-code contract (`0`, `1`, `2`, `3`, `78`), `FirewallPolicy` canonical `policy_hash()`, DSSE v1.0 payload type, `BaselineBundle` v1.0 schema, and `LakehouseGateResult` contract (`tests/test_v10_contract_freeze.py`).
 - [x] Full documentation sync (`README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/02-TRD.md`, `docs/05-BACKEND-SCHEMA.md`, `docs/07-SECURITY-FRAMEWORK.md`, `docs/designs/silentdrift-v1-three-frontier-architecture.md`).
 
-## v1.1+ — Post-1.0 Roadmap
+## v1.1.0 — Parser Hardening, Full-Stream Parity, Delta DVs, Iceberg MoR & Cloud URIs (Current Release)
+- [x] Fail-fast CSV unclosed-quote guard, `--delimiter`/`--encoding`/`--comment-prefix` support, and 3-decimal currency (`KWD`/`BHD`) + negative refund safe IEEE-754 float32 detection (`count_float32_noise_values`).
+- [x] Bounded `O(1)` full-stream detector parity for `year_day_swap` and `geo_entropy_birthday_paradox` catching `0.5%` localized corruptions in multi-million-row streams.
+- [x] Delta Lake Deletion Vector Z85 + Roaring64 decoding (`_deletion_vectors.py`), Iceberg MoR position-delete filtering & equality-delete metadata, and `s3://`/`gs://`/`abfs://`/`memory://` remote URI streaming (`_uris.py`).
+
+## v1.2+ — Post-1.1 Roadmap
 - [ ] Standalone `silentdrift-web` (`wasm-pack --target web`) zero-upload CSV browser scanner on `https://collinsnyagaka.com`.
 - [ ] Optional `silentdrift[ml]` 3-fold `HistGradientBoostingClassifier` C2ST + bivariate Spearman/Cramér's V drift.
 - [ ] Sigstore/Rekor transparency log submission, KMS/HSM signing providers, and CRL/OCSP key revocation.
-- [ ] Apache Hudi / Lance diff gates and Iceberg delete-file evaluation.
+- [ ] Apache Hudi / Lance diff gates and Iceberg equality-delete predicate row evaluation.

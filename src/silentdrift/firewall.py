@@ -332,8 +332,29 @@ def _detect_ddmmyy_key_wipe(df: pl.DataFrame, id_col: str | None) -> DetectorFin
     )
 
 
+def count_float32_noise_values(vals: np.ndarray) -> int:
+    """Count values exhibiting genuine IEEE-754 float32 quantization noise across 2- and 3-decimal currencies."""
+    if len(vals) == 0:
+        return 0
+    finite = vals[np.isfinite(vals)]
+    if len(finite) == 0:
+        return 0
+    r2 = np.round(finite, 2)
+    r3 = np.round(finite, 3)
+    # Exact clean 2-decimal (USD/EUR) or 3-decimal (KWD/BHD/OMR) numbers with trailing zeros are never noisy
+    clean_mask = (np.abs(finite - r2) <= 1e-9) | (np.abs(finite - r3) <= 1e-9)
+    f32_self = np.float32(finite).astype(np.float64)
+    is_f32_exact = np.abs(finite - f32_self) < 1e-12
+    f32_r2 = np.float32(r2).astype(np.float64)
+    f32_r3 = np.float32(r3).astype(np.float64)
+    matches_f32_quant = ((np.abs(finite - r2) > 1e-8) & (np.abs(finite - f32_r2) < 1e-10)) | (
+        (np.abs(finite - r3) > 1e-8) & (np.abs(finite - f32_r3) < 1e-10)
+    )
+    return int(np.sum((~clean_mask) & is_f32_exact & matches_f32_quant))
+
+
 def _detect_float32_quantization(df: pl.DataFrame, price_col: str | None) -> DetectorFinding:
-    """Detect IEEE-754 float32 quantization artifacts in currency column (e.g. 999.989990234375)."""
+    """Detect IEEE-754 float32 quantization artifacts in 2- and 3-decimal currency columns (incl. refunds)."""
     if not price_col or price_col not in df.columns or len(df) == 0:
         return DetectorFinding(
             detector="float32_quantization",
@@ -351,11 +372,7 @@ def _detect_float32_quantization(df: pl.DataFrame, price_col: str | None) -> Det
     noisy_cnt = 0
     if len(long_dec) > 0:
         vals = long_dec.cast(pl.Float64, strict=False).drop_nulls().to_numpy()
-        if len(vals) > 0:
-            rounded = np.round(vals, 2)
-            f32_roundtrip = np.float32(rounded).astype(np.float64)
-            is_f32_noise = (np.abs(vals - rounded) > 1e-8) & (np.abs(vals - f32_roundtrip) < 1e-10)
-            noisy_cnt = int(np.sum(is_f32_noise))
+        noisy_cnt = count_float32_noise_values(vals)
 
     ratio = noisy_cnt / n_valid
     triggered = ratio >= 0.05
@@ -431,6 +448,54 @@ def _detect_weekday_uniformity(df: pl.DataFrame, date_col: str | None) -> Detect
     )
 
 
+def extract_geo_components(
+    df: pl.DataFrame,
+    address_col: str | None,
+    *,
+    city_col: str | None = None,
+    state_col: str | None = None,
+    zip_col: str | None = None,
+    street_col: str | None = None,
+) -> tuple[str, pl.DataFrame] | None:
+    """Extract normalized (street, city, state, zip) frame from concatenated or separated geo columns."""
+    source_label = address_col or f"{city_col}/{zip_col}"
+    if address_col and address_col in df.columns:
+        geo = (
+            df.select(pl.col(address_col).cast(pl.String).alias("addr"))
+            .drop_nulls()
+            .select(pl.col("addr").str.split(",").alias("parts"))
+            .filter(pl.col("parts").list.len() >= 3)
+            .select(
+                [
+                    pl.col("parts").list.get(0).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
+                    pl.col("parts").list.get(-2).str.strip_chars().alias("city"),
+                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
+                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
+                ]
+            )
+            .drop_nulls(subset=["city", "state", "zip"])
+        )
+        return source_label, geo
+    if city_col and zip_col and city_col in df.columns and zip_col in df.columns:
+        select_exprs = [
+            pl.col(city_col).cast(pl.String).str.strip_chars().alias("city"),
+            (
+                pl.col(state_col).cast(pl.String).str.strip_chars().alias("state")
+                if state_col and state_col in df.columns
+                else pl.lit("NA").alias("state")
+            ),
+            pl.col(zip_col).cast(pl.String).str.strip_chars().alias("zip"),
+            (
+                pl.col(street_col).cast(pl.String).str.strip_chars().alias("street")
+                if street_col and street_col in df.columns
+                else pl.lit(None, dtype=pl.String).alias("street")
+            ),
+        ]
+        geo = df.select(select_exprs).drop_nulls(subset=["city", "zip"])
+        return source_label, geo
+    return None
+
+
 def _detect_zip_city_entropy_and_birthday_collisions(
     df: pl.DataFrame,
     address_col: str | None,
@@ -451,41 +516,15 @@ def _detect_zip_city_entropy_and_birthday_collisions(
             summary="Batch too small (<500 rows) for geo-entropy test.",
         )
 
-    source_label = address_col or f"{city_col}/{zip_col}"
-    if address_col and address_col in df.columns:
-        # Right-indexed Polars split handles both 3-part and 4-part (Apt/Suite) US addresses in O(N)
-        geo = (
-            df.select(pl.col(address_col).cast(pl.String).alias("addr"))
-            .drop_nulls()
-            .select(pl.col("addr").str.split(",").alias("parts"))
-            .filter(pl.col("parts").list.len() >= 3)
-            .select(
-                [
-                    pl.col("parts").list.get(0).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("street"),
-                    pl.col("parts").list.get(-2).str.strip_chars().alias("city"),
-                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_0").alias("state"),
-                    pl.col("parts").list.get(-1).str.strip_chars().str.splitn(" ", 2).struct.field("field_1").alias("zip"),
-                ]
-            )
-            .drop_nulls(subset=["city", "state", "zip"])
-        )
-    elif city_col and zip_col and city_col in df.columns and zip_col in df.columns:
-        select_exprs = [
-            pl.col(city_col).cast(pl.String).str.strip_chars().alias("city"),
-            (
-                pl.col(state_col).cast(pl.String).str.strip_chars().alias("state")
-                if state_col and state_col in df.columns
-                else pl.lit("NA").alias("state")
-            ),
-            pl.col(zip_col).cast(pl.String).str.strip_chars().alias("zip"),
-            (
-                pl.col(street_col).cast(pl.String).str.strip_chars().alias("street")
-                if street_col and street_col in df.columns
-                else pl.lit(None, dtype=pl.String).alias("street")
-            ),
-        ]
-        geo = df.select(select_exprs).drop_nulls(subset=["city", "zip"])
-    else:
+    extracted = extract_geo_components(
+        df,
+        address_col,
+        city_col=city_col,
+        state_col=state_col,
+        zip_col=zip_col,
+        street_col=street_col,
+    )
+    if extracted is None:
         return DetectorFinding(
             detector="geo_entropy_birthday_paradox",
             category="STATISTICAL_SYNTHETIC",
@@ -495,6 +534,7 @@ def _detect_zip_city_entropy_and_birthday_collisions(
             threshold=0.10,
             summary="Address or normalized city/zip columns absent.",
         )
+    source_label, geo = extracted
 
     if len(geo) < 500:
         return DetectorFinding(

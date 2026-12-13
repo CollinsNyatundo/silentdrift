@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import importlib
+import io
 import math
 import time
 import uuid
@@ -33,9 +34,15 @@ from silentdrift.firewall import (
     _detect_float32_quantization,
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
-    _detect_zip_city_entropy_and_birthday_collisions,
+    extract_geo_components,
     resolve_columns,
 )
+from silentdrift.lakehouse._uris import is_remote_uri, normalize_target, open_binary_stream, open_pyarrow_parquet
+
+MAX_TRACKED_YEARS = 256
+MAX_GEO_KEYS = 16_384
+MAX_TRACKED_STREETS = 1_024
+UNCLOSED_QUOTE_LINE_LIMIT = 50
 
 ARROW_EXPANSION_SAFETY_FACTOR = 0.25
 RESERVOIR_MAX_ROWS = 10_000
@@ -90,59 +97,272 @@ def _derive_batch_size_from_sample(sample_df: pl.DataFrame, max_memory_mb: int) 
     return max(1, min(100_000, int(budget_bytes // avg_row_bytes)))
 
 
-def _iter_lazy_batches(lf: pl.LazyFrame, batch_size: int) -> Iterator[pl.DataFrame]:
+def _iter_lazy_batches(
+    lf: pl.LazyFrame, batch_size: int, *, budget_bytes: int | None = None
+) -> Iterator[pl.DataFrame]:
     """Iterate bounded Polars batches across Polars >=1.0.0 without full materialization."""
     if hasattr(lf, "collect_batches"):
         for batch in lf.collect_batches(chunk_size=batch_size, engine="streaming"):
             if len(batch) > 0:
+                if budget_bytes is not None:
+                    avg_b = float(batch.estimated_size("b")) / max(len(batch), 1)
+                    if avg_b > budget_bytes:
+                        raise MemoryBudgetExceededError(
+                            f"Streamed Parquet batch single-row size ({avg_b:,.0f} bytes) exceeds "
+                            f"safe batch budget ({budget_bytes:,d} bytes)."
+                        )
                 yield batch
         return
     total = int(lf.select(pl.len()).collect().item())
     for offset in range(0, total, batch_size):
         chunk = lf.slice(offset, batch_size).collect()
         if len(chunk) > 0:
+            if budget_bytes is not None:
+                avg_b = float(chunk.estimated_size("b")) / max(len(chunk), 1)
+                if avg_b > budget_bytes:
+                    raise MemoryBudgetExceededError(
+                        f"Streamed Parquet batch single-row size ({avg_b:,.0f} bytes) exceeds "
+                        f"safe batch budget ({budget_bytes:,d} bytes)."
+                    )
             yield chunk
 
 
-def _iter_csv_byte_chunks(file_path: Path, max_memory_mb: int) -> Iterator[pl.DataFrame]:
-    """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead."""
+def _parse_csv_bytes_to_df(
+    header_bytes: bytes,
+    body_bytes: bytes,
+    *,
+    delimiter: str,
+    encoding: str,
+    comment_prefix: str | None,
+) -> pl.DataFrame:
+    """Parse complete CSV header + record slice in O(chunk) memory with encoding normalization."""
+    enc_norm = encoding.lower().replace("_", "-")
+    if enc_norm in ("utf8", "utf-8", "utf8-lossy", "utf-8-sig"):
+        pl_enc = "utf8-lossy" if enc_norm == "utf8-lossy" else "utf8"
+        payload = header_bytes + body_bytes
+    else:
+        decoded_text = (header_bytes + body_bytes).decode(encoding)
+        payload = decoded_text.encode("utf-8")
+        pl_enc = "utf8"
+
+    return pl.read_csv(
+        payload,
+        separator=delimiter,
+        encoding=pl_enc,
+        comment_prefix=comment_prefix,
+        infer_schema=False,
+        ignore_errors=False,
+        null_values=["", "NULL", "null", "NaN"],
+    )
+
+
+def _iter_csv_utf16_chunks(
+    fh: Any,
+    *,
+    budget_bytes: int,
+    chunk_target: int,
+    delimiter: str,
+    encoding: str,
+    comment_prefix: str | None,
+) -> Iterator[pl.DataFrame]:
+    """Stream UTF-16 / UTF-32 text CSVs safely with quote-parity record splitting."""
+    text_fh = io.TextIOWrapper(fh, encoding=encoding, newline=None)
+    header_line: str | None = None
+    for idx, line in enumerate(text_fh):
+        cleaned = line.lstrip("\ufeff") if idx == 0 else line
+        if not cleaned.strip():
+            continue
+        if comment_prefix and cleaned.lstrip().startswith(comment_prefix):
+            continue
+        header_line = cleaned.rstrip("\r\n") + "\n"
+        break
+
+    if header_line is None:
+        return
+    if header_line.count('"') % 2 != 0:
+        raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
+
+    header_bytes = header_line.encode("utf-8")
+    buf_lines: list[str] = []
+    buf_bytes = 0
+    quote_parity = 0
+
+    for line in text_fh:
+        if quote_parity == 0 and not buf_lines:
+            if not line.strip():
+                continue
+            if comment_prefix and line.lstrip().startswith(comment_prefix):
+                continue
+        quote_parity = (quote_parity + line.count('"')) % 2
+        buf_lines.append(line)
+        buf_bytes += len(line) * 2
+        if quote_parity == 0 and buf_bytes >= chunk_target:
+            body_bytes = "".join(buf_lines).encode("utf-8")
+            df = _parse_csv_bytes_to_df(
+                header_bytes,
+                body_bytes,
+                delimiter=delimiter,
+                encoding="utf8",
+                comment_prefix=comment_prefix,
+            )
+            if len(df) > 0:
+                yield df
+            buf_lines.clear()
+            buf_bytes = 0
+        elif quote_parity == 1 and (
+            buf_bytes > budget_bytes * 2
+            or (len(buf_lines) >= UNCLOSED_QUOTE_LINE_LIMIT and buf_bytes >= chunk_target)
+        ):
+            raise ValueError(
+                f"Malformed CSV: unclosed quote spanning {buf_bytes:,d} bytes across {len(buf_lines):,d} lines."
+            )
+
+    if quote_parity != 0:
+        raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
+    if buf_lines:
+        body_bytes = "".join(buf_lines).encode("utf-8")
+        if body_bytes.strip():
+            df = _parse_csv_bytes_to_df(
+                header_bytes,
+                body_bytes,
+                delimiter=delimiter,
+                encoding="utf8",
+                comment_prefix=comment_prefix,
+            )
+            if len(df) > 0:
+                yield df
+
+
+def _find_safe_csv_split(buf: bytes) -> int:
+    """Return index right after the last record boundary newline with balanced quotes in O(N)."""
+    total_quotes = buf.count(b'"')
+    target_tail_parity = total_quotes % 2
+    quotes_after = 0
+    prev_idx = len(buf)
+    while prev_idx > 0:
+        nl_idx = buf.rfind(b"\n", 0, prev_idx)
+        if nl_idx == -1:
+            break
+        quotes_after += buf.count(b'"', nl_idx + 1, prev_idx)
+        if quotes_after % 2 == target_tail_parity:
+            return nl_idx + 1
+        prev_idx = nl_idx
+    return -1
+
+
+def _iter_csv_byte_chunks(
+    file_path: Path | str,
+    max_memory_mb: int,
+    *,
+    delimiter: str = ",",
+    encoding: str = "utf8",
+    comment_prefix: str | None = None,
+    storage_options: dict[str, Any] | None = None,
+) -> Iterator[pl.DataFrame]:
+    """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead and fail-fast quote guards."""
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
     chunk_target = max(512 * 1024, min(4 * 1024 * 1024, budget_bytes))
+    enc_norm = encoding.lower().replace("_", "-")
+    comment_bytes = comment_prefix.encode(encoding, errors="replace") if comment_prefix else None
 
-    with file_path.open("rb") as fh:
-        header_line = fh.readline()
-        if not header_line:
+    with open_binary_stream(file_path, storage_options=storage_options) as fh:
+        if enc_norm.startswith(("utf-16", "utf16", "utf-32", "utf32")):
+            yield from _iter_csv_utf16_chunks(
+                fh,
+                budget_bytes=budget_bytes,
+                chunk_target=chunk_target,
+                delimiter=delimiter,
+                encoding=encoding,
+                comment_prefix=comment_prefix,
+            )
             return
-        header_norm = header_line.rstrip(b"\r\n") + b"\n"
 
         buf = b""
-        while True:
+        header_norm: bytes | None = None
+        first_read = True
+        cr_only_mode = False
+        eof_reached = False
+
+        while not eof_reached:
             raw = fh.read(chunk_target)
             if not raw:
+                eof_reached = True
+            else:
+                if first_read:
+                    first_read = False
+                    if raw.startswith(b"\xef\xbb\xbf"):
+                        raw = raw[3:]
+                    first_cr = raw.find(b"\r")
+                    first_nl = raw.find(b"\n")
+                    if first_cr != -1 and (first_nl == -1 or first_nl != first_cr + 1):
+                        cr_only_mode = True
+                if cr_only_mode:
+                    raw = raw.replace(b"\r", b"\n")
+                buf += raw
+
+            while header_norm is None:
+                nl_idx = buf.find(b"\n")
+                if nl_idx == -1:
+                    if not eof_reached:
+                        if buf.count(b'"') % 2 == 1 and len(buf) > budget_bytes:
+                            raise ValueError("Malformed CSV: unclosed quote in header line.")
+                        if len(buf) > budget_bytes * 2:
+                            raise MemoryBudgetExceededError(
+                                f"CSV header exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                            )
+                        break
+                    cand = buf
+                    buf = b""
+                else:
+                    cand = buf[:nl_idx]
+                    buf = buf[nl_idx + 1 :]
+
+                stripped = cand.strip()
+                if not stripped:
+                    if eof_reached and not buf:
+                        return
+                    continue
+                if comment_bytes and cand.lstrip().startswith(comment_bytes):
+                    if eof_reached and not buf:
+                        return
+                    continue
+                if cand.count(b'"') % 2 != 0:
+                    raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
+                header_norm = cand.rstrip(b"\r") + b"\n"
+                if eof_reached and not buf.strip():
+                    return
+
+            if header_norm is None:
+                continue
+
+            if eof_reached:
                 if buf.strip():
-                    df = pl.read_csv(
-                        header_norm + buf,
-                        infer_schema=False,
-                        ignore_errors=False,
-                        null_values=["", "NULL", "null", "NaN"],
+                    if buf.count(b'"') % 2 == 1:
+                        raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
+                    df = _parse_csv_bytes_to_df(
+                        header_norm,
+                        buf,
+                        delimiter=delimiter,
+                        encoding=encoding,
+                        comment_prefix=comment_prefix,
                     )
                     if len(df) > 0:
                         yield df
                 break
 
-            buf += raw
-            split_pos = -1
-            search_end = len(buf)
-            while search_end > 0:
-                nl_idx = buf.rfind(b"\n", 0, search_end)
-                if nl_idx == -1:
-                    break
-                if buf.count(b'"', 0, nl_idx) % 2 == 0:
-                    split_pos = nl_idx + 1
-                    break
-                search_end = nl_idx
-
+            split_pos = _find_safe_csv_split(buf)
             if split_pos == -1:
+                last_nl = buf.rfind(b"\n")
+                complete_prefix = buf[: last_nl + 1] if last_nl != -1 else buf
+                odd_quotes = complete_prefix.count(b'"') % 2 == 1
+                nl_count = complete_prefix.count(b"\n")
+                if odd_quotes and (
+                    len(buf) > budget_bytes * 2
+                    or (nl_count >= UNCLOSED_QUOTE_LINE_LIMIT and len(buf) >= chunk_target)
+                ):
+                    raise ValueError(
+                        f"Malformed CSV: unclosed quote spanning {len(buf):,d} bytes across {nl_count:,d} lines."
+                    )
                 if len(buf) > budget_bytes * 2:
                     raise MemoryBudgetExceededError(
                         f"CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
@@ -152,36 +372,54 @@ def _iter_csv_byte_chunks(file_path: Path, max_memory_mb: int) -> Iterator[pl.Da
             slice_bytes = buf[:split_pos]
             buf = buf[split_pos:]
             if slice_bytes.strip():
-                df = pl.read_csv(
-                    header_norm + slice_bytes,
-                    infer_schema=False,
-                    ignore_errors=False,
-                    null_values=["", "NULL", "null", "NaN"],
+                df = _parse_csv_bytes_to_df(
+                    header_norm,
+                    slice_bytes,
+                    delimiter=delimiter,
+                    encoding=encoding,
+                    comment_prefix=comment_prefix,
                 )
                 if len(df) > 0:
                     yield df
 
 
 def _iter_file_batches(
-    file_path: Path,
+    file_path: Path | str,
     max_memory_mb: int,
+    *,
+    delimiter: str = ",",
+    encoding: str = "utf8",
+    comment_prefix: str | None = None,
+    storage_options: dict[str, Any] | None = None,
 ) -> tuple[pl.DataFrame | None, Iterator[pl.DataFrame]]:
-    """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV."""
-    if file_path.suffix.lower() == ".parquet":
-        try:
-            pq = importlib.import_module("pyarrow.parquet")
-        except ImportError:
-            lf_pq = pl.scan_parquet(
-                str(file_path),
-                low_memory=True,
-                parallel="none",
-                cache=False,
-            )
-            sample_df = lf_pq.head(1000).collect()
-            batch_size = _derive_batch_size_from_sample(sample_df, max_memory_mb=max_memory_mb)
-            return sample_df, _iter_lazy_batches(lf_pq, batch_size)
+    """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV (local or cloud URI)."""
+    budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
+    target_str = str(file_path)
+    is_parquet = target_str.lower().split("?")[0].endswith(".parquet")
 
-        pf = pq.ParquetFile(str(file_path))
+    if is_parquet:
+        try:
+            importlib.import_module("pyarrow.parquet")
+        except ImportError:
+            try:
+                lf_pq = pl.scan_parquet(
+                    target_str,
+                    storage_options=storage_options,
+                    low_memory=True,
+                    parallel="none",
+                    cache=False,
+                )
+                sample_df = lf_pq.head(1000).collect()
+            except Exception:
+                if not is_remote_uri(file_path):
+                    raise
+                with open_binary_stream(file_path, storage_options=storage_options) as fh:
+                    lf_pq = pl.read_parquet(fh).lazy()
+                sample_df = lf_pq.head(1000).collect()
+            batch_size = _derive_batch_size_from_sample(sample_df, max_memory_mb=max_memory_mb)
+            return sample_df, _iter_lazy_batches(lf_pq, batch_size, budget_bytes=budget_bytes)
+
+        pf = open_pyarrow_parquet(file_path, storage_options=storage_options)
         batch_size = _derive_batch_size(pf, max_memory_mb=max_memory_mb)
 
         def _pyarrow_iter() -> Iterator[pl.DataFrame]:
@@ -192,19 +430,51 @@ def _iter_file_batches(
 
         return None, _pyarrow_iter()
 
-    sample_csv = pl.read_csv(
-        str(file_path),
-        n_rows=1000,
-        infer_schema=False,
-        ignore_errors=False,
-        null_values=["", "NULL", "null", "NaN"],
+    chunk_iter = _iter_csv_byte_chunks(
+        file_path,
+        max_memory_mb=max_memory_mb,
+        delimiter=delimiter,
+        encoding=encoding,
+        comment_prefix=comment_prefix,
+        storage_options=storage_options,
     )
+    first_chunk = next(chunk_iter, None)
+    if first_chunk is None:
+        return None, iter(())
+    sample_csv = first_chunk.head(1000)
     _derive_batch_size_from_sample(sample_csv, max_memory_mb=max_memory_mb)
-    return sample_csv, _iter_csv_byte_chunks(file_path, max_memory_mb=max_memory_mb)
+
+    def _chained_csv() -> Iterator[pl.DataFrame]:
+        yield first_chunk
+        yield from chunk_iter
+
+    return sample_csv, _chained_csv()
+
+
+def _lookup_deleted_positions(
+    file_path: Path | str,
+    deleted_positions_by_file: dict[str, set[int]] | None,
+) -> list[int] | None:
+    """Resolve sorted row-position deletions for a given local path or remote URI."""
+    if not deleted_positions_by_file:
+        return None
+    raw_key = str(file_path)
+    candidates = [raw_key]
+    if not is_remote_uri(file_path):
+        try:
+            candidates.append(str(Path(file_path).resolve()))
+            candidates.append(Path(file_path).resolve().as_posix())
+        except OSError:
+            pass
+    for key in candidates:
+        pos_set = deleted_positions_by_file.get(key)
+        if pos_set:
+            return sorted(pos_set)
+    return None
 
 
 def audit_parquet_files(
-    file_paths: Sequence[Path],
+    file_paths: Sequence[Path | str],
     *,
     engine: str,
     table_uri: str,
@@ -214,8 +484,11 @@ def audit_parquet_files(
     sign_key_pem: Path | str | bytes | None = None,
     max_memory_mb: int = 1024,
     skipped_delete_files: int = 0,
-    base_dir: Path | None = None,
+    base_dir: Path | str | None = None,
     column_mapping: ColumnMapping | None = None,
+    storage_options: dict[str, Any] | None = None,
+    deleted_positions_by_file: dict[str, set[int]] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream committed Parquet files in byte-capped batches using additive counters + bounded reservoir."""
     return audit_files_streaming(
@@ -230,11 +503,14 @@ def audit_parquet_files(
         skipped_delete_files=skipped_delete_files,
         base_dir=base_dir,
         column_mapping=column_mapping,
+        storage_options=storage_options,
+        deleted_positions_by_file=deleted_positions_by_file,
+        extra_metadata=extra_metadata,
     )
 
 
 def audit_files_streaming(
-    file_paths: Sequence[Path],
+    file_paths: Sequence[Path | str],
     *,
     engine: str,
     table_uri: str,
@@ -244,17 +520,23 @@ def audit_files_streaming(
     sign_key_pem: Path | str | bytes | None = None,
     max_memory_mb: int = 1024,
     skipped_delete_files: int = 0,
-    base_dir: Path | None = None,
+    base_dir: Path | str | None = None,
     column_mapping: ColumnMapping | None = None,
     actor_key_prefix: str | None = None,
     content_sha256_override: str | None = None,
     dataset_name_override: str | None = None,
     registry: PathologyRegistry | None = None,
+    storage_options: dict[str, Any] | None = None,
+    delimiter: str = ",",
+    encoding: str = "utf8",
+    comment_prefix: str | None = None,
+    deleted_positions_by_file: dict[str, set[int]] | None = None,
+    extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
     t0 = time.perf_counter()
     active_policy = policy or FirewallPolicy()
-    resolved_paths = [Path(p) for p in file_paths]
+    resolved_paths = [normalize_target(p) for p in file_paths]
     actor_prefix = actor_key_prefix or f"{engine}-gate"
     dataset_label = dataset_name_override or table_uri
 
@@ -300,30 +582,51 @@ def audit_files_streaming(
             tainted=False,
             taint_reasons=[],
         )
+        empty_meta: dict[str, Any] = {
+            "adjudication_tier": receipt.adjudication_tier,
+            "tainted": False,
+            "taint_reasons": [],
+            "manifest_sha256": "",
+            "skipped_delete_files": skipped_delete_files,
+            "schema_hash": schema_hash,
+            "mor_deleted_rows_filtered": 0,
+        }
+        if extra_metadata:
+            empty_meta.update(extra_metadata)
         return LakehouseGateResult(
             receipt=receipt,
             attestation=None,
             audited_files=[],
             skipped_delete_files=skipped_delete_files,
-            metadata={
-                "adjudication_tier": receipt.adjudication_tier,
-                "tainted": False,
-                "taint_reasons": [],
-                "manifest_sha256": "",
-                "skipped_delete_files": skipped_delete_files,
-                "schema_hash": schema_hash,
-            },
+            metadata=empty_meta,
         )
 
-    manifest_sha256, audited_files = compute_file_manifest(resolved_paths, base_dir=base_dir)
+    manifest_sha256, audited_files = compute_file_manifest(
+        resolved_paths, base_dir=base_dir, storage_options=storage_options
+    )
     input_sha256 = content_sha256_override or manifest_sha256
 
     # Exact additive streaming state
     total_rows = 0
+    mor_deleted_rows_filtered = 0
     inline_affected = 0
     pk_corrupt_rows = 0
     float32_noisy_rows = 0
     weekday_counts = np.zeros(7, dtype=np.float64)
+
+    # Full-stream bounded Year/Day swap accumulators (<= 256 years x 32 days = 64 KB)
+    year_day_counts: dict[int, np.ndarray] = {}
+    global_day_counts = np.zeros(32, dtype=np.int64)
+    valid_ts_total = 0
+    localized_year_day_finding: DetectorFinding | None = None
+
+    # Full-stream bounded Geo-entropy accumulators (<= 16,384 city-zip pairs + <= 1,024 streets)
+    geo_city_zip_counts: dict[tuple[str, str, str], int] = {}
+    geo_city_totals: dict[tuple[str, str], int] = {}
+    geo_streets: set[str] = set()
+    geo_total_rows = 0
+    geo_source_label = ""
+    localized_geo_finding: DetectorFinding | None = None
 
     # Strictly bounded categorical counts (<= 128 keys from baseline.json + __OTHER__)
     bounded_cat_counts: dict[str, dict[str, int]] = {}
@@ -345,16 +648,46 @@ def audit_files_streaming(
     schema_hash = ""
 
     for file_path in resolved_paths:
-        schema_sample, batch_iter = _iter_file_batches(file_path, max_memory_mb=max_memory_mb)
+        schema_sample, batch_iter = _iter_file_batches(
+            file_path,
+            max_memory_mb=max_memory_mb,
+            delimiter=delimiter,
+            encoding=encoding,
+            comment_prefix=comment_prefix,
+            storage_options=storage_options,
+        )
         if schema_sample is not None and resolved_cols is None:
             resolved_cols = resolve_columns(schema_sample, column_mapping)
             schema_hash = compute_schema_hash(schema_sample)
+
+        deleted_sorted = _lookup_deleted_positions(file_path, deleted_positions_by_file)
+        del_ptr = 0
+        file_row_offset = 0
+
         for batch_df in batch_iter:
             if resolved_cols is None:
                 resolved_cols = resolve_columns(batch_df, column_mapping)
                 schema_hash = compute_schema_hash(batch_df)
 
+            raw_len = len(batch_df)
+            if deleted_sorted is not None and del_ptr < len(deleted_sorted):
+                batch_end = file_row_offset + raw_len
+                while del_ptr < len(deleted_sorted) and deleted_sorted[del_ptr] < file_row_offset:
+                    del_ptr += 1
+                batch_drop: list[int] = []
+                while del_ptr < len(deleted_sorted) and deleted_sorted[del_ptr] < batch_end:
+                    batch_drop.append(deleted_sorted[del_ptr] - file_row_offset)
+                    del_ptr += 1
+                if batch_drop:
+                    keep_mask = np.ones(raw_len, dtype=bool)
+                    keep_mask[batch_drop] = False
+                    batch_df = batch_df.filter(pl.Series(keep_mask))
+                    mor_deleted_rows_filtered += len(batch_drop)
+            file_row_offset += raw_len
+
             b_len = len(batch_df)
+            if b_len == 0:
+                continue
             total_rows += b_len
 
             # Additive deterministic checks
@@ -367,13 +700,98 @@ def audit_files_streaming(
             f_f32 = _detect_float32_quantization(batch_df, resolved_cols.price_col)
             float32_noisy_rows += f_f32.affected_rows
 
-            # Exact 7-bin weekday histogram
+            # Exact 7-bin weekday histogram + full-stream bounded Year/Day swap accumulators
             if resolved_cols.date_col and resolved_cols.date_col in batch_df.columns:
                 s_dt = batch_df[resolved_cols.date_col].cast(pl.String).drop_nulls()
                 parsed_dt = s_dt.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False).drop_nulls()
                 if len(parsed_dt) > 0:
                     dow = parsed_dt.dt.weekday().to_numpy()
                     weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
+
+                iso_s = s_dt.filter(s_dt.str.contains(r"^\d{4}-\d{2}-\d{2}"))
+                if len(iso_s) > 0:
+                    valid_ts_total += len(iso_s)
+                    yd_counts_df = (
+                        pl.DataFrame(
+                            {
+                                "y": iso_s.str.slice(0, 4).cast(pl.Int32),
+                                "d": iso_s.str.slice(8, 2).cast(pl.Int32),
+                            }
+                        )
+                        .filter((pl.col("d") >= 1) & (pl.col("d") <= 31))
+                        .group_by(["y", "d"])
+                        .len()
+                    )
+                    for y_val, d_val, cnt_val in yd_counts_df.iter_rows():
+                        y_int = int(y_val)
+                        d_int = int(d_val)
+                        c_int = int(cnt_val)
+                        global_day_counts[d_int] += c_int
+                        arr = year_day_counts.get(y_int)
+                        if arr is None and len(year_day_counts) < MAX_TRACKED_YEARS:
+                            arr = np.zeros(32, dtype=np.int64)
+                            year_day_counts[y_int] = arr
+                        if arr is not None:
+                            arr[d_int] += c_int
+
+                    if localized_year_day_finding is None:
+                        b_yd = _detect_year_day_swap(batch_df, resolved_cols.date_col)
+                        if b_yd.triggered:
+                            localized_year_day_finding = b_yd
+
+            # Full-stream bounded Geo-entropy accumulators
+            extracted_geo = extract_geo_components(
+                batch_df,
+                resolved_cols.address_col,
+                city_col=resolved_cols.city_col,
+                state_col=resolved_cols.state_col,
+                zip_col=resolved_cols.zip_col,
+                street_col=resolved_cols.street_col,
+            )
+            if extracted_geo is not None:
+                src_lbl, geo_df = extracted_geo
+                if not geo_source_label:
+                    geo_source_label = src_lbl
+                if len(geo_df) > 0:
+                    geo_total_rows += len(geo_df)
+                    cz_df = geo_df.group_by(["city", "state", "zip"]).len()
+                    for city_v, state_v, zip_v, cnt_v in cz_df.iter_rows():
+                        c_key = (str(city_v), str(state_v))
+                        cz_key = (str(city_v), str(state_v), str(zip_v))
+                        cnt_int = int(cnt_v)
+                        if cz_key in geo_city_zip_counts or len(geo_city_zip_counts) < MAX_GEO_KEYS:
+                            geo_city_zip_counts[cz_key] = geo_city_zip_counts.get(cz_key, 0) + cnt_int
+                            geo_city_totals[c_key] = geo_city_totals.get(c_key, 0) + cnt_int
+                    if len(geo_streets) < MAX_TRACKED_STREETS:
+                        for st_val in geo_df["street"].drop_nulls().unique().to_list():
+                            geo_streets.add(str(st_val))
+                            if len(geo_streets) >= MAX_TRACKED_STREETS:
+                                break
+                    if localized_geo_finding is None and len(geo_df) >= 500:
+                        b_cities = len(cz_df.select(["city", "state"]).unique())
+                        if b_cities >= 5:
+                            b_streets = int(geo_df["street"].drop_nulls().n_unique())
+                            if 0 < b_streets <= 60:
+                                b_ctot = cz_df.group_by(["city", "state"]).agg(pl.col("len").sum().alias("ct"))
+                                b_join = cz_df.join(b_ctot, on=["city", "state"])
+                                b_pz = b_join["len"].to_numpy() / b_join["ct"].to_numpy()
+                                b_pcz = b_join["len"].to_numpy() / float(len(geo_df))
+                                b_ent = float(-np.sum(b_pcz * np.log2(np.clip(b_pz, 1e-12, 1.0))))
+                                avg_rc = float(len(geo_df)) / max(b_cities, 1)
+                                if b_ent < 0.10 and avg_rc >= 50:
+                                    localized_geo_finding = DetectorFinding(
+                                        detector="geo_entropy_birthday_paradox",
+                                        category="STATISTICAL_SYNTHETIC",
+                                        severity="HIGH",
+                                        triggered=True,
+                                        metric_value=round(b_ent, 4),
+                                        threshold=0.10,
+                                        summary=(
+                                            f"Localized synthetic geo fingerprint on '{src_lbl}': "
+                                            f"H(ZIP|City)={b_ent:.4f} bits across {b_cities} cities and {b_streets} distinct streets."
+                                        ),
+                                        affected_rows=len(geo_df),
+                                    )
 
             # Bounded O(128) categorical frequency counts
             for col, known_map in bounded_cat_counts.items():
@@ -494,15 +912,151 @@ def audit_files_streaming(
             summary="Batch too small (<500 rows) or timestamp column absent.",
         )
 
-    year_day_finding = _detect_year_day_swap(reservoir_df, resolved_final.date_col)
-    geo_finding = _detect_zip_city_entropy_and_birthday_collisions(
-        reservoir_df,
-        resolved_final.address_col,
-        city_col=resolved_final.city_col,
-        state_col=resolved_final.state_col,
-        zip_col=resolved_final.zip_col,
-        street_col=resolved_final.street_col,
-    )
+    if localized_year_day_finding is not None:
+        year_day_finding = localized_year_day_finding
+    elif not resolved_final.date_col or total_rows < 50:
+        year_day_finding = DetectorFinding(
+            detector="year_day_swap",
+            category="STRUCTURAL_HARD",
+            severity="PASS",
+            triggered=False,
+            metric_value=0.0,
+            threshold=0.90,
+            summary="Timestamp column absent or batch too small.",
+        )
+    elif valid_ts_total < 50:
+        year_day_finding = DetectorFinding(
+            detector="year_day_swap",
+            category="STRUCTURAL_HARD",
+            severity="PASS",
+            triggered=False,
+            metric_value=0.0,
+            threshold=0.90,
+            summary="Insufficient ISO timestamps to evaluate Year/Day swap.",
+        )
+    else:
+        n_years = len(year_day_counts)
+        sorted_days = np.sort(global_day_counts[1:])
+        top2_day_share = float(sorted_days[-2:].sum()) / float(max(valid_ts_total, 1))
+        global_trig = n_years >= 15 and top2_day_share >= 0.90
+
+        collapsed_years = 0
+        collapsed_rows = 0
+        for arr in year_day_counts.values():
+            y_tot = int(arr[1:].sum())
+            if y_tot >= 3:
+                y_top2 = int(np.sort(arr[1:])[-2:].sum())
+                if (y_top2 / float(y_tot)) >= 0.90:
+                    collapsed_years += 1
+                    collapsed_rows += y_tot
+        subpop_trig = collapsed_years >= 15 and collapsed_rows >= 50
+
+        yd_trig = global_trig or subpop_trig
+        if global_trig:
+            yd_summary = (
+                f"Year/Day swap detected on '{resolved_final.date_col}': {n_years} distinct years "
+                f"while {top2_day_share * 100:.1f}% of rows collapse onto <=2 day-of-month values."
+            )
+            yd_metric = round(top2_day_share, 4)
+            yd_affected = valid_ts_total
+        elif subpop_trig:
+            yd_summary = (
+                f"Localized Year/Day swap detected on '{resolved_final.date_col}': {collapsed_years} distinct years "
+                f"({collapsed_rows:,d} rows) each collapse >=90% onto <=2 day-of-month values."
+            )
+            yd_metric = round(collapsed_rows / float(max(valid_ts_total, 1)), 5)
+            yd_affected = collapsed_rows
+        else:
+            yd_summary = (
+                f"Temporal span on '{resolved_final.date_col}' healthy ({n_years} distinct years, "
+                f"top-2 day share {top2_day_share * 100:.1f}%)."
+            )
+            yd_metric = round(top2_day_share, 4)
+            yd_affected = 0
+        year_day_finding = DetectorFinding(
+            detector="year_day_swap",
+            category="STRUCTURAL_HARD",
+            severity="CRITICAL" if yd_trig else "PASS",
+            triggered=yd_trig,
+            metric_value=yd_metric,
+            threshold=0.90,
+            summary=yd_summary,
+            affected_rows=yd_affected,
+        )
+
+    if localized_geo_finding is not None:
+        geo_finding = localized_geo_finding
+    elif total_rows < 500:
+        geo_finding = DetectorFinding(
+            detector="geo_entropy_birthday_paradox",
+            category="STATISTICAL_SYNTHETIC",
+            severity="PASS",
+            triggered=False,
+            metric_value=1.0,
+            threshold=0.10,
+            summary="Batch too small (<500 rows) for geo-entropy test.",
+        )
+    elif not geo_source_label:
+        geo_finding = DetectorFinding(
+            detector="geo_entropy_birthday_paradox",
+            category="STATISTICAL_SYNTHETIC",
+            severity="PASS",
+            triggered=False,
+            metric_value=1.0,
+            threshold=0.10,
+            summary="Address or normalized city/zip columns absent.",
+        )
+    elif geo_total_rows < 500:
+        geo_finding = DetectorFinding(
+            detector="geo_entropy_birthday_paradox",
+            category="STATISTICAL_SYNTHETIC",
+            severity="PASS",
+            triggered=False,
+            metric_value=1.0,
+            threshold=0.10,
+            summary="Insufficient structured addresses for geo-entropy test.",
+        )
+    else:
+        n_cities = len(geo_city_totals)
+        if n_cities < 3:
+            geo_finding = DetectorFinding(
+                detector="geo_entropy_birthday_paradox",
+                category="STATISTICAL_SYNTHETIC",
+                severity="PASS",
+                triggered=False,
+                metric_value=1.0,
+                threshold=0.10,
+                summary="Single/regional merchant (<3 cities) — skipped to prevent false positive.",
+            )
+        else:
+            tracked_total = float(sum(geo_city_zip_counts.values()))
+            cond_entropy = 0.0
+            for (city_v, state_v, _zip_v), cnt in geo_city_zip_counts.items():
+                ctot = geo_city_totals[(city_v, state_v)]
+                p_z_given_c = max(cnt / float(ctot), 1e-12)
+                p_cz = cnt / max(tracked_total, 1.0)
+                cond_entropy -= p_cz * math.log2(min(p_z_given_c, 1.0))
+            n_streets = len(geo_streets)
+            avg_rows_per_city = tracked_total / max(n_cities, 1)
+            geo_trig = (
+                (n_cities >= 5 and cond_entropy < 0.10 and avg_rows_per_city >= 50)
+                or (n_cities >= 5 and 0 < n_streets <= 60 and cond_entropy < 0.50)
+            )
+            geo_finding = DetectorFinding(
+                detector="geo_entropy_birthday_paradox",
+                category="STATISTICAL_SYNTHETIC",
+                severity="HIGH" if geo_trig else "PASS",
+                triggered=geo_trig,
+                metric_value=round(cond_entropy, 4),
+                threshold=0.10,
+                summary=(
+                    f"Synthetic geo fingerprint on '{geo_source_label}': H(ZIP|City)={cond_entropy:.4f} bits "
+                    f"across {n_cities} cities and {n_streets} distinct streets."
+                    if geo_trig
+                    else f"Realistic geo entropy on '{geo_source_label}': H(ZIP|City)={cond_entropy:.3f} bits "
+                    f"across {n_cities} cities ({n_streets} streets)."
+                ),
+            )
 
     core_findings = [
         inline_finding,
@@ -667,6 +1221,7 @@ def audit_files_streaming(
             snapshot_id_or_version=snapshot_id_or_version,
             baseline_sha256=baseline.sha256() if baseline is not None else "",
             base_dir=base_dir,
+            storage_options=storage_options,
         )
 
     metadata: dict[str, Any] = {
@@ -676,11 +1231,14 @@ def audit_files_streaming(
         "manifest_sha256": manifest_sha256,
         "skipped_delete_files": skipped_delete_files,
         "schema_hash": schema_hash,
+        "mor_deleted_rows_filtered": mor_deleted_rows_filtered,
         "snapshot_properties": {
             "silentdrift.tainted": "true" if receipt.tainted else "false",
             "silentdrift.receipt_id": receipt.receipt_id,
         },
     }
+    if extra_metadata:
+        metadata.update(extra_metadata)
     if registry is not None:
         custom_findings = registry.evaluate_custom_rules(reservoir_df, resolved_final)
         metadata["registry_findings"] = [asdict(f) for f in custom_findings]

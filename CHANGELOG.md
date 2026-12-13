@@ -2,6 +2,18 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.1.0] - 2026-12-13
+### Added & Hardened
+- **CSV Parser & Currency Precision Hardening (`_streaming.py`, `cli.py`, `firewall.py`):**
+  - Added fail-fast `O(N)` unclosed-quote detection in `_iter_csv_byte_chunks()` and eager `_load_dataset_frame()` raising `ValueError` (CLI exit `1`) instead of buffering up to `2x budget_bytes` into `MemoryBudgetExceededError` or swallowing trailing rows.
+  - Added `--delimiter`, `--encoding` (`utf8`, `latin1`, `cp1252`, `utf-16`, `utf-16le`/`be`), and `--comment-prefix` across CLI validation and bounded streaming, plus classic `\r`-only newline normalization and UTF-8 BOM handling.
+  - Replaced `np.round(vals, 2)` in `count_float32_noise_values()` so legitimate 3-decimal currencies (`KWD`, `BHD`, `OMR`, `JOD`, `TND`) and negative refunds never false-positive, triggering strictly on genuine IEEE-754 float32 mantissa quantization noise.
+- **Full-Stream Detector Parity (`_streaming.py`):**
+  - Replaced `K=10,000` reservoir-only evaluation for `year_day_swap` and `geo_entropy_birthday_paradox` with bounded `O(1)` full-stream accumulators (`<= 256` years x `31` days, `<= 16,384` `(city, state, zip)` counters, `<= 1,024` streets) plus localized batch guards to catch `0.5%` corruptions deterministically across 100M+ row streams.
+- **Delta Deletion Vectors, Iceberg MoR & Cloud URIs (`_deletion_vectors.py`, `_uris.py`, `delta_gate.py`, `iceberg_gate.py`, `attestation.py`):**
+  - Added pure-Python Z85 + Roaring64 Delta Deletion Vector decoding (`'i'`, `'u'`, `'p'` descriptors) in `audit_delta_version()` and Iceberg Merge-on-Read `POSITION_DELETES` row filtering + `EQUALITY_DELETES` tracking in `audit_iceberg_snapshot()`.
+  - Added `fsspec` / `pyarrow.fs.FileSystem.from_uri` streaming and `--storage-options` for `s3://`, `gs://`, `abfs://`, and `memory://` remote URIs across CLI `validate`/`ci-gate`, `audit_delta_version`, `audit_iceberg_snapshot`, and `sign_receipt_dsse`.
+
 ## [1.0.2] - 2026-12-13
 ### Improved
 - **True `O(1)` Byte-Chunked CSV Streaming (`_streaming.py`):** Replaced Polars whole-file `scan_csv().collect_batches()` prefetch with quote-aware 4 MB binary chunk slicing (`_iter_csv_byte_chunks`), cutting multi-million-row CSV peak OS RSS from >640 MB down to ~100 MB inside 512 MB containers while preserving RFC 4180 quoted multiline fields, UTF-8 BOM, and CRLF line endings.

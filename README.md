@@ -4,9 +4,9 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v1.0.2`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v1.1.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.0.2-38BDF8)](https://pypi.org/project/silentdrift/1.0.2/)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.1.0-38BDF8)](https://pypi.org/project/silentdrift/1.1.0/)
 [![Tests](https://img.shields.io/badge/pytest-50%2F50%20passing-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-MIT-94A3B8)](LICENSE)
 
@@ -73,25 +73,29 @@ pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artif
 pip install "silentdrift[all]"           # All optional runtime extras
 ```
 
-### v1.0.0 Workflows (Baselines, DSSE v1.0 Attestations & Lakehouse Gates)
+### v1.1.0 Workflows (Baselines, DSSE v1.0 Attestations, Lakehouse MoR/DV & Cloud URIs)
 
 ```bash
 # 1. Create a portable 1D baseline bundle (baseline.json)
 silentdrift baseline create data/golden.parquet --out baseline.json
 
-# 2. Validate CSV/Parquet with baseline drift + DSSE v1.0 Ed25519 attestation
-silentdrift validate data/incoming.parquet \
+# 2. Validate local or cloud CSV/Parquet with locale flags, drift checks & DSSE Ed25519 attestation
+silentdrift validate s3://lake-bucket/incoming.parquet \
+  --storage-options '{"anon": false}' \
   --baseline baseline.json \
   --sign-key keys/ed25519_private.pem \
   --out-attestation incoming.dsse.json \
   --out-metadata gate_meta.json \
   --fail-on-refusal
 
+# Custom delimiter, encoding (latin1/utf-16), and comment-prefix streaming
+silentdrift validate export_eu.csv --delimiter ";" --encoding latin1 --comment-prefix "#" --max-memory-mb 128
+
 # 3. Verify locally (air-gapped; zero external PKI calls)
 silentdrift verify-attestation incoming.dsse.json data/incoming.parquet \
   --public-key keys/ed25519_public.pem --require-signed
 
-# 4. Append-only Lakehouse incremental diff gates (bounded memory)
+# 4. Append-only & MoR/DV Lakehouse incremental diff gates (bounded memory)
 silentdrift gate iceberg fin.orders --catalog-config catalog.json --branch staging --max-memory-mb 1024
 silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed25519_private.pem
 ```
@@ -100,7 +104,7 @@ silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed255
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/1.0.2/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/1.1.0/)
 
 ### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
@@ -128,7 +132,7 @@ silentdrift recover-keys path/to/corrupted_keys.csv
 # Inspect or export the 8-signature Community Pathology Registry
 silentdrift registry
 
-# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v1.0.2`)
+# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v1.1.0`)
 silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
 

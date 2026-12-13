@@ -15,7 +15,9 @@ from silentdrift.firewall import (
     FirewallReceipt,
     SilentDriftFirewall,
 )
+from silentdrift.lakehouse._deletion_vectors import decode_delta_deletion_vector
 from silentdrift.lakehouse._streaming import LakehouseGateResult, audit_parquet_files
+from silentdrift.lakehouse._uris import is_remote_uri, join_uri, normalize_target, read_uri_bytes
 
 
 def gate_delta_write(
@@ -56,8 +58,9 @@ def audit_delta_version(
     sign_key_pem: Path | str | bytes | None = None,
     max_memory_mb: int = 1024,
     column_mapping: ColumnMapping | None = None,
+    storage_options: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
-    """Audit only incremental Add actions in _delta_log/{version:020d}.json (never full-table snapshot)."""
+    """Audit incremental Add actions & Delta Deletion Vectors in _delta_log/{version:020d}.json."""
     try:
         import deltalake  # noqa: F401
     except ImportError as exc:
@@ -66,21 +69,46 @@ def audit_delta_version(
             'Install with: pip install "silentdrift[delta]"'
         ) from exc
 
-    table_dir = Path(table_uri)
-    commit_log = table_dir / "_delta_log" / f"{int(version):020d}.json"
-    if not commit_log.is_file():
-        raise FileNotFoundError(f"Delta commit log not found for version {version}: '{commit_log}'.")
+    table_norm = normalize_target(table_uri)
+    commit_target = normalize_target(join_uri(table_uri, f"_delta_log/{int(version):020d}.json"))
+    if isinstance(commit_target, Path) and not commit_target.is_file():
+        raise FileNotFoundError(f"Delta commit log not found for version {version}: '{commit_target}'.")
 
-    added_paths: list[Path] = []
+    try:
+        commit_text = read_uri_bytes(commit_target, storage_options=storage_options).decode("utf-8")
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(f"Delta commit log not found for version {version}: '{commit_target}'.") from exc
+
+    added_paths: list[Path | str] = []
+    deleted_positions_by_file: dict[str, set[int]] = {}
+    dv_count = 0
+    dv_rows_requested = 0
     skipped_delete_files = 0
-    for line in commit_log.read_text(encoding="utf-8").splitlines():
+    for line in commit_text.splitlines():
         line = line.strip()
         if not line:
             continue
         action = json.loads(line)
         if "add" in action and isinstance(action["add"], dict):
-            rel_path = str(action["add"]["path"])
-            added_paths.append(table_dir / rel_path)
+            add_obj = action["add"]
+            rel_path = str(add_obj["path"])
+            full_target = (
+                rel_path
+                if is_remote_uri(rel_path)
+                else normalize_target(join_uri(table_uri, rel_path))
+            )
+            added_paths.append(full_target)
+            dv_desc = add_obj.get("deletionVector")
+            if isinstance(dv_desc, dict):
+                dv_count += 1
+                dv_rows = decode_delta_deletion_vector(
+                    dv_desc,
+                    table_uri=table_uri,
+                    storage_options=storage_options,
+                )
+                dv_rows_requested += len(dv_rows)
+                if dv_rows:
+                    deleted_positions_by_file[str(full_target)] = dv_rows
         elif "remove" in action:
             skipped_delete_files += 1
 
@@ -94,6 +122,12 @@ def audit_delta_version(
         sign_key_pem=sign_key_pem,
         max_memory_mb=max_memory_mb,
         skipped_delete_files=skipped_delete_files,
-        base_dir=table_dir,
+        base_dir=table_norm,
         column_mapping=column_mapping,
+        storage_options=storage_options,
+        deleted_positions_by_file=deleted_positions_by_file or None,
+        extra_metadata={
+            "deletion_vectors_detected": dv_count,
+            "deletion_vector_rows_requested": dv_rows_requested,
+        },
     )
