@@ -691,3 +691,41 @@ def test_nested_geoparquet_binary_list_struct_and_native_datetime(tmp_path: Path
     )
     assert res.receipt.row_count == n
     assert res.receipt.adjudication_tier == TIER_1_DETERMINISTIC
+
+
+def test_monthly_day1_financial_panel_no_false_positive_year_day_swap(tmp_path: Path) -> None:
+    """Multi-decade YYYY-MM-01 monthly reporting panels (e.g. Fannie Mae) must not false-positive as Year/Day swap."""
+    n = 1_200
+    # 26 years (2000..2025) strictly on day 01 across 12 months
+    monthly_dates = [f"{2000 + (i % 26):04d}-{(i % 12) + 1:02d}-01" for i in range(n)]
+    clean_df = pl.DataFrame(
+        {
+            "Loan_Identifier": [f"LN-{i}" for i in range(n)],
+            "Original_UPB": [f"{150_000 + (i % 500) * 100}.00" for i in range(n)],
+            "Monthly_Reporting_Period": monthly_dates,
+        }
+    )
+    fw = SilentDriftFirewall()
+    eager_res = fw.evaluate_dataframe(clean_df, dataset_name="fannie_monthly_clean")
+    assert next(f for f in eager_res.findings if f.detector == "year_day_swap").triggered is False
+    assert eager_res.adjudication_tier == TIER_1_DETERMINISTIC
+
+    pq_panel = tmp_path / "monthly_panel.parquet"
+    clean_df.write_parquet(pq_panel)
+    stream_res = audit_files_streaming(
+        [pq_panel],
+        engine="parquet",
+        table_uri=str(pq_panel),
+        snapshot_id_or_version="panel-1",
+        max_memory_mb=16,
+    )
+    assert next(f for f in stream_res.receipt.findings if f.detector == "year_day_swap").triggered is False
+    assert stream_res.receipt.adjudication_tier == TIER_1_DETERMINISTIC
+
+    # Genuine '01 Year/Day swap (days 01..31 -> years 2001..2031 on day 01) MUST still hard-refuse
+    swapped_df = clean_df.with_columns(
+        pl.Series("Monthly_Reporting_Period", [f"{2001 + (i % 31):04d}-{(i % 12) + 1:02d}-01" for i in range(n)])
+    )
+    swap_res = fw.evaluate_dataframe(swapped_df, dataset_name="swapped_2001_future")
+    assert next(f for f in swap_res.findings if f.detector == "year_day_swap").triggered is True
+    assert swap_res.adjudication_tier == TIER_3_HARD_REFUSAL

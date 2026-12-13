@@ -36,6 +36,7 @@ from silentdrift.firewall import (
     build_float32_finding,
     collect_float32_stats,
     extract_geo_components,
+    is_monthly_day1_cadence,
     is_nested_or_binary_dtype,
     resolve_columns,
 )
@@ -976,18 +977,34 @@ def audit_files_streaming(
         n_years = len(year_day_counts)
         sorted_days = np.sort(global_day_counts[1:])
         top2_day_share = float(sorted_days[-2:].sum()) / float(max(valid_ts_total, 1))
-        global_trig = n_years >= 15 and top2_day_share >= 0.90
+        monthly_global = bool(year_day_counts) and is_monthly_day1_cadence(
+            min(year_day_counts),
+            max(year_day_counts),
+            int(global_day_counts[1]),
+            valid_ts_total,
+        )
+        global_trig = n_years >= 15 and top2_day_share >= 0.90 and not monthly_global
 
         collapsed_years = 0
         collapsed_rows = 0
-        for arr in year_day_counts.values():
+        collapsed_day1 = 0
+        collapsed_yr_keys: list[int] = []
+        for yr, arr in year_day_counts.items():
             y_tot = int(arr[1:].sum())
             if y_tot >= 3:
                 y_top2 = int(np.sort(arr[1:])[-2:].sum())
                 if (y_top2 / float(y_tot)) >= 0.90:
                     collapsed_years += 1
                     collapsed_rows += y_tot
-        subpop_trig = collapsed_years >= 15 and collapsed_rows >= 50
+                    collapsed_day1 += int(arr[1])
+                    collapsed_yr_keys.append(yr)
+        monthly_subpop = bool(collapsed_yr_keys) and is_monthly_day1_cadence(
+            min(collapsed_yr_keys),
+            max(collapsed_yr_keys),
+            collapsed_day1,
+            collapsed_rows,
+        )
+        subpop_trig = collapsed_years >= 15 and collapsed_rows >= 50 and not monthly_subpop
 
         yd_trig = global_trig or subpop_trig
         if global_trig:

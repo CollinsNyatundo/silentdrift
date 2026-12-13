@@ -2,6 +2,11 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.1.3] - 2026-12-13
+### Fixed
+- **Monthly `YYYY-MM-01` Panel Guard in `year_day_swap` (`firewall.py`, `_streaming.py`):**
+  - Added `is_monthly_day1_cadence()` shared guard so legitimate multi-decade monthly financial reporting schedules (`YYYY-MM-01` across 20–30 years, e.g. Fannie Mae Loan Performance `Monthly_Reporting_Period` `2000..2025`) pass cleanly as `TIER_1_DETERMINISTIC`, while genuine `MM/DD/YY -> YY-MM-DD` Year/Day swaps (including `2001..2031` future-year swaps and `{01, 02}`/`{19}` swaps) continue to fail deterministically as `TIER_3_HARD_REFUSAL`.
+
 ## [1.1.2] - 2026-12-13
 ### Fixed & Optimized
 - **Nested & Binary Parquet Schema Safety (`firewall.py`, `_streaming.py`, `baseline.py`, `drift.py`):**

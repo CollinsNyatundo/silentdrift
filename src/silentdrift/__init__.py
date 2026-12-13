@@ -17,7 +17,7 @@ from silentdrift.firewall import (
     SilentDriftFirewall,
 )
 
-__version__ = "1.1.2"
+__version__ = "1.1.3"
 
 _LAZY_CRYPTO_EXPORTS = frozenset(
     {

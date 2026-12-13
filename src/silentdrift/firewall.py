@@ -275,6 +275,17 @@ def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
     )
 
 
+def is_monthly_day1_cadence(min_year: int, max_year: int, day1_count: int, total_count: int) -> bool:
+    """Return True when multi-year collapse onto day 01 reflects legitimate monthly reporting (YYYY-MM-01)."""
+    if total_count <= 0 or (day1_count / float(total_count)) < 0.99:
+        return False
+    import datetime as _dt
+
+    # Swapped MM/DD/YY calendar days (01..31 -> 2001..2031) can never yield year <= 2000
+    # and span into future years (> today_year) when days 27..31 appear.
+    return min_year <= 2000 or max_year <= _dt.date.today().year
+
+
 def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFinding:
     """Detect MM/DD/YY -> YY-MM-DD swaps (years spanning 15..31 while day-of-month collapses to 1..2 values)."""
     if not date_col or date_col not in df.columns or len(df) < 50:
@@ -333,8 +344,12 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
     n_years = int(years.n_unique())
     day_counts = days.value_counts().sort("count", descending=True)
     top2_day_share = float(day_counts["count"].head(2).sum()) / float(valid_len)
+    min_year = int(years.min())  # type: ignore[arg-type]
+    max_year = int(years.max())  # type: ignore[arg-type]
+    day1_count = int((days == 1).sum())
+    monthly_cadence = is_monthly_day1_cadence(min_year, max_year, day1_count, valid_len)
 
-    triggered = n_years >= 15 and top2_day_share >= 0.90
+    triggered = n_years >= 15 and top2_day_share >= 0.90 and not monthly_cadence
     return DetectorFinding(
         detector="year_day_swap",
         category="STRUCTURAL_HARD",
