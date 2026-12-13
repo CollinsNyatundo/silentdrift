@@ -31,9 +31,10 @@ from silentdrift.firewall import (
     _chisquare_df6_pvalue,
     _compute_receipt_hash,
     _detect_ddmmyy_key_wipe,
-    _detect_float32_quantization,
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
+    build_float32_finding,
+    collect_float32_stats,
     extract_geo_components,
     resolve_columns,
 )
@@ -611,7 +612,12 @@ def audit_files_streaming(
     mor_deleted_rows_filtered = 0
     inline_affected = 0
     pk_corrupt_rows = 0
-    float32_noisy_rows = 0
+    f32_n_valid = 0
+    f32_micro_noisy = 0
+    f32_macro_obs = 0
+    f32_macro_exp = 0.0
+    f32_macro_var = 0.0
+    f32_macro_uniq: set[float] = set()
     weekday_counts = np.zeros(7, dtype=np.float64)
 
     # Full-stream bounded Year/Day swap accumulators (<= 256 years x 32 days = 64 KB)
@@ -697,8 +703,17 @@ def audit_files_streaming(
             f_pk = _detect_ddmmyy_key_wipe(batch_df, resolved_cols.id_col)
             pk_corrupt_rows += f_pk.affected_rows
 
-            f_f32 = _detect_float32_quantization(batch_df, resolved_cols.price_col)
-            float32_noisy_rows += f_f32.affected_rows
+            f32_stats = collect_float32_stats(batch_df, resolved_cols.price_col)
+            f32_n_valid += f32_stats.n_valid
+            f32_micro_noisy += f32_stats.micro_noisy
+            f32_macro_obs += f32_stats.macro_obs
+            f32_macro_exp += f32_stats.macro_exp
+            f32_macro_var += f32_stats.macro_var
+            if len(f32_macro_uniq) < 64 and f32_stats.macro_unique_vals:
+                for u_val in f32_stats.macro_unique_vals:
+                    f32_macro_uniq.add(u_val)
+                    if len(f32_macro_uniq) >= 64:
+                        break
 
             # Exact 7-bin weekday histogram + full-stream bounded Year/Day swap accumulators
             if resolved_cols.date_col and resolved_cols.date_col in batch_df.columns:
@@ -868,20 +883,16 @@ def audit_files_streaming(
         affected_rows=pk_corrupt_rows,
     )
 
-    f32_rate = float32_noisy_rows / max(total_rows, 1)
-    f32_finding = DetectorFinding(
-        detector="float32_quantization",
-        category="FINANCIAL_PRECISION",
-        severity="HIGH" if f32_rate >= 0.02 else "PASS",
-        triggered=f32_rate >= 0.02,
-        metric_value=round(f32_rate, 5),
+    f32_finding = build_float32_finding(
+        resolved_final.price_col,
+        n_valid=max(f32_n_valid, total_rows) if resolved_final.price_col else 0,
+        micro_noisy=f32_micro_noisy,
+        macro_obs=f32_macro_obs,
+        macro_exp=f32_macro_exp,
+        macro_var=f32_macro_var,
+        macro_uniq_count=len(f32_macro_uniq),
         threshold=0.02,
-        summary=(
-            f"Detected {float32_noisy_rows:,d} rows ({f32_rate * 100:.2f}%) with IEEE-754 float32 quantization noise."
-            if f32_rate >= 0.02
-            else "No IEEE-754 float32 quantization artifacts detected."
-        ),
-        affected_rows=float32_noisy_rows,
+        precision_digits=5,
     )
 
     if float(np.sum(weekday_counts)) >= 500:

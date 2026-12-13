@@ -332,11 +332,27 @@ def _detect_ddmmyy_key_wipe(df: pl.DataFrame, id_col: str | None) -> DetectorFin
     )
 
 
+_MACRO_F32_MIN = 33_554_432.0  # 2**25: float32 ULP >= 4.0
+_MACRO_F32_MAX = 4_503_599_627_370_496.0  # 2**52: below float64 integer precision ceiling
+
+
+@dataclass(frozen=True)
+class Float32QuantStats:
+    """Bounded per-batch statistics covering both sub-cent and macro-ULP IEEE-754 float32 quantization."""
+
+    n_valid: int = 0
+    micro_noisy: int = 0
+    macro_obs: int = 0
+    macro_exp: float = 0.0
+    macro_var: float = 0.0
+    macro_unique_vals: tuple[float, ...] = ()
+
+
 def count_float32_noise_values(vals: np.ndarray) -> int:
     """Count values exhibiting genuine IEEE-754 float32 quantization noise across 2- and 3-decimal currencies."""
     if len(vals) == 0:
         return 0
-    finite = vals[np.isfinite(vals)]
+    finite = vals[np.isfinite(vals) & (np.abs(vals) < _MACRO_F32_MAX)]
     if len(finite) == 0:
         return 0
     r2 = np.round(finite, 2)
@@ -353,42 +369,146 @@ def count_float32_noise_values(vals: np.ndarray) -> int:
     return int(np.sum((~clean_mask) & is_f32_exact & matches_f32_quant))
 
 
-def _detect_float32_quantization(df: pl.DataFrame, price_col: str | None) -> DetectorFinding:
-    """Detect IEEE-754 float32 quantization artifacts in 2- and 3-decimal currency columns (incl. refunds)."""
+def collect_float32_stats(df: pl.DataFrame, price_col: str | None) -> Float32QuantStats:
+    """Collect micro sub-cent and macro-ULP float32 quantization statistics for one DataFrame batch."""
     if not price_col or price_col not in df.columns or len(df) == 0:
+        return Float32QuantStats()
+
+    col_s = df[price_col]
+    non_null_s = col_s.drop_nulls()
+    n_valid = len(non_null_s)
+    if n_valid == 0:
+        return Float32QuantStats()
+
+    is_native_float = col_s.dtype in (pl.Float32, pl.Float64)
+    if is_native_float:
+        vals_f64 = non_null_s.cast(pl.Float64).to_numpy()
+        micro_noisy = count_float32_noise_values(vals_f64)
+    else:
+        s_str = non_null_s.cast(pl.String)
+        long_dec = s_str.filter(s_str.str.contains(r"\.\d{6,}$"))
+        micro_noisy = 0
+        if len(long_dec) > 0:
+            vals_micro = long_dec.cast(pl.Float64, strict=False).drop_nulls().to_numpy()
+            micro_noisy = count_float32_noise_values(vals_micro)
+        vals_f64 = s_str.cast(pl.Float64, strict=False).drop_nulls().to_numpy()
+
+    if len(vals_f64) == 0:
+        return Float32QuantStats(n_valid=n_valid, micro_noisy=micro_noisy)
+
+    abs_v = np.abs(vals_f64)
+    finite_macro = vals_f64[np.isfinite(vals_f64) & (abs_v >= _MACRO_F32_MIN) & (abs_v < _MACRO_F32_MAX)]
+    if len(finite_macro) == 0:
+        return Float32QuantStats(n_valid=n_valid, micro_noisy=micro_noisy)
+
+    # Exclude clean base-10 round figures (mod 100 == 0) which naturally fit within 24 mantissa bits
+    cand = finite_macro[np.abs(np.mod(np.abs(finite_macro), 100.0)) > 1e-6]
+    if len(cand) == 0:
+        return Float32QuantStats(n_valid=n_valid, micro_noisy=micro_noisy)
+
+    is_f32 = cand == np.float32(cand).astype(np.float64)
+    ulp = np.spacing(np.abs(cand).astype(np.float32)).astype(np.float64)
+    p_null = np.clip(1.0 / np.maximum(ulp, 4.0), 0.0, 0.25)
+    macro_obs = int(np.sum(is_f32))
+    macro_exp = float(np.sum(p_null))
+    macro_var = float(np.sum(p_null * (1.0 - p_null)))
+    uniq_vals = tuple(float(v) for v in np.unique(cand[is_f32])[:64]) if macro_obs > 0 else ()
+    return Float32QuantStats(
+        n_valid=n_valid,
+        micro_noisy=micro_noisy,
+        macro_obs=macro_obs,
+        macro_exp=macro_exp,
+        macro_var=macro_var,
+        macro_unique_vals=uniq_vals,
+    )
+
+
+def build_float32_finding(
+    price_col: str | None,
+    *,
+    n_valid: int,
+    micro_noisy: int,
+    macro_obs: int,
+    macro_exp: float,
+    macro_var: float,
+    macro_uniq_count: int,
+    threshold: float = 0.05,
+    precision_digits: int = 4,
+) -> DetectorFinding:
+    """Adjudicate combined micro-decimal and macro-ULP IEEE-754 float32 quantization findings."""
+    if not price_col or n_valid == 0:
         return DetectorFinding(
             detector="float32_quantization",
             category="FINANCIAL_PRECISION",
             severity="PASS",
             triggered=False,
             metric_value=0.0,
-            threshold=0.05,
+            threshold=threshold,
             summary="Currency/price column absent.",
         )
 
-    s = df[price_col].cast(pl.String).drop_nulls()
-    long_dec = s.filter(s.str.contains(r"\.\d{6,}$"))
-    n_valid = max(len(s), 1)
-    noisy_cnt = 0
-    if len(long_dec) > 0:
-        vals = long_dec.cast(pl.Float64, strict=False).drop_nulls().to_numpy()
-        noisy_cnt = count_float32_noise_values(vals)
+    denom = max(n_valid, 1)
+    macro_excess = max(0.0, float(macro_obs) - macro_exp)
+    macro_z = (float(macro_obs) - macro_exp) / math.sqrt(max(macro_var, 1e-9))
+    macro_trig = (
+        macro_obs >= 10
+        and macro_uniq_count >= 5
+        and macro_z >= 6.0
+        and (macro_excess / denom) >= threshold
+    )
+    macro_attributed = int(round(macro_excess)) if macro_trig else 0
+    total_affected = min(denom, micro_noisy + macro_attributed)
+    ratio = total_affected / denom
+    triggered = (ratio >= threshold) or macro_trig
 
-    ratio = noisy_cnt / n_valid
-    triggered = ratio >= 0.05
+    if triggered and macro_trig and micro_noisy == 0:
+        summary = (
+            f"Macro-scale IEEE-754 float32 ULP quantization on '{price_col}' in {macro_obs:,d}/{denom:,d} "
+            f"values (null expected={macro_exp:.2f}, z={macro_z:.1f}) — integer power-of-2 truncation risk."
+        )
+    elif triggered:
+        summary = (
+            f"IEEE-754 float32 quantization noise on '{price_col}' in {total_affected:,d}/{denom:,d} "
+            f"values ({ratio * 100:.1f}%) — sub-cent/ULP monetary drift risk."
+        )
+    else:
+        summary = f"No IEEE-754 float32 quantization artifacts detected on '{price_col}'."
+
     return DetectorFinding(
         detector="float32_quantization",
         category="FINANCIAL_PRECISION",
         severity="HIGH" if triggered else "PASS",
         triggered=triggered,
-        metric_value=round(ratio, 4),
+        metric_value=round(ratio, precision_digits),
+        threshold=threshold,
+        summary=summary,
+        affected_rows=total_affected,
+    )
+
+
+def _detect_float32_quantization(df: pl.DataFrame, price_col: str | None) -> DetectorFinding:
+    """Detect IEEE-754 float32 quantization artifacts across micro currencies and macro ULP integers."""
+    if not price_col or price_col not in df.columns or len(df) == 0:
+        return build_float32_finding(
+            None,
+            n_valid=0,
+            micro_noisy=0,
+            macro_obs=0,
+            macro_exp=0.0,
+            macro_var=0.0,
+            macro_uniq_count=0,
+        )
+    stats = collect_float32_stats(df, price_col)
+    return build_float32_finding(
+        price_col,
+        n_valid=stats.n_valid,
+        micro_noisy=stats.micro_noisy,
+        macro_obs=stats.macro_obs,
+        macro_exp=stats.macro_exp,
+        macro_var=stats.macro_var,
+        macro_uniq_count=len(stats.macro_unique_vals),
         threshold=0.05,
-        summary=(
-            f"IEEE-754 float32 quantization noise on '{price_col}' in {noisy_cnt:,d}/{n_valid:,d} values ({ratio*100:.1f}%) — sub-cent monetary drift risk."
-            if triggered
-            else f"No IEEE-754 float32 quantization artifacts detected on '{price_col}'."
-        ),
-        affected_rows=noisy_cnt,
+        precision_digits=4,
     )
 
 

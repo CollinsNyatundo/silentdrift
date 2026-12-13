@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.1.1] - 2026-12-13
+### Refined
+- **Macro-Scale IEEE-754 Float32 ULP Quantization Detector (`firewall.py`, `_streaming.py`):**
+  - Extended `float32_quantization` via shared `collect_float32_stats()` and `build_float32_finding()` helpers to catch macro-scale binary32 ULP quantization (`|x| >= 2^25 = 33,554,432`, e.g. sovereign debt / enterprise balance sheets / GDP) alongside sub-cent decimal mantissa drift, plus native `pl.Float32` Parquet columns without lossy string rounding.
+  - Applied a Binomial null-hypothesis excess-hit z-test (`z >= 6.0`, distinct value floor `>= 5`, trailing-`00` base-10 exclusion) so clean round base-10 millions/billions, unrounded `$36T` figures, sequential integers, and repeated constants produce `0.0%` false positives.
+
 ## [1.1.0] - 2026-12-13
 ### Added & Hardened
 - **CSV Parser & Currency Precision Hardening (`_streaming.py`, `cli.py`, `firewall.py`):**

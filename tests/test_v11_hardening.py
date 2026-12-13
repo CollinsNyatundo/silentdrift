@@ -569,3 +569,91 @@ def test_remote_cloud_uri_memory_streaming_and_delta_gate() -> None:
     delta_res = audit_delta_version("memory://silentdrift_v11_cloud/delta_tbl", 0)
     assert delta_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL
     assert cli_main(["gate", "delta", "memory://silentdrift_v11_cloud/delta_tbl", "--version", "0"]) == EXIT_HARD_REFUSAL
+
+
+def test_macro_scale_float32_ulp_quantization_and_fp_guards(tmp_path: Path) -> None:
+    """Macro ULP float32 detector catches $36T/enterprise float32 quantization while keeping 0% FP on clean data."""
+    rng = np.random.default_rng(123)
+    n = 600
+    days = [1 + ((i * 7 + (i % 5)) % 28) for i in range(n)]
+    dates = [f"2026-{(i % 12) + 1:02d}-{days[i]:02d}" for i in range(n)]
+
+    # 1. Clean macro treasury-scale ($36T with cents) + sequential integers + round base-10 millions + repeated const
+    clean_debt = 36_000_000_000_000.0 + rng.uniform(1_000.11, 900_000_000.99, size=n)
+    clean_seq = np.arange(34_000_000.0, 34_000_000.0 + n, dtype=np.float64)
+    clean_round = np.arange(1, n + 1, dtype=np.float64) * 1_000_000.0
+    clean_const = np.repeat(33_554_436.0, n)
+
+    fw = SilentDriftFirewall()
+    for name, vals in [
+        ("clean_debt_36t", clean_debt),
+        ("clean_seq_int", clean_seq),
+        ("clean_round_millions", clean_round),
+        ("clean_const", clean_const),
+    ]:
+        df_ok = pl.DataFrame(
+            {
+                "Order_ID": [f"{name}-{i}" for i in range(n)],
+                "Price_Each": [f"{v:.2f}" for v in vals],
+                "Order_Date": dates,
+            }
+        )
+        rcpt = fw.evaluate_dataframe(df_ok, dataset_name=name)
+        f32_f = next(f for f in rcpt.findings if f.detector == "float32_quantization")
+        assert f32_f.triggered is False, f"Unexpected FP on {name}: {f32_f}"
+        assert rcpt.adjudication_tier == TIER_1_DETERMINISTIC
+
+    # 2. Float32-corrupted macro $36T debt (including negative macro reversals) -> caught in BOTH eager and streaming
+    f32_debt = np.float32(clean_debt).astype(np.float64)
+    f32_debt[:60] = -f32_debt[:60]
+    df_bad_macro = pl.DataFrame(
+        {
+            "Order_ID": [f"DEBT-{i}" for i in range(n)],
+            "Price_Each": [f"{v:.1f}" for v in f32_debt],
+            "Order_Date": dates,
+        }
+    )
+    eager_bad = fw.evaluate_dataframe(
+        df_bad_macro,
+        dataset_name="f32_debt_eager",
+        policy=FirewallPolicy(block_float32=True),
+        raise_on_refusal=False,
+    )
+    f32_eager = next(f for f in eager_bad.findings if f.detector == "float32_quantization")
+    assert f32_eager.triggered is True
+    assert f32_eager.affected_rows >= 500
+    assert eager_bad.adjudication_tier == TIER_3_HARD_REFUSAL
+
+    macro_pq = tmp_path / "macro_f32.parquet"
+    df_bad_macro.write_parquet(macro_pq)
+    stream_bad = audit_files_streaming(
+        [macro_pq],
+        engine="polars",
+        table_uri=str(macro_pq),
+        snapshot_id_or_version="f32-macro",
+        policy=FirewallPolicy(block_float32=True),
+        max_memory_mb=16,
+    )
+    f32_stream = next(f for f in stream_bad.receipt.findings if f.detector == "float32_quantization")
+    assert f32_stream.triggered is True
+    assert stream_bad.receipt.adjudication_tier == TIER_3_HARD_REFUSAL
+
+    # 3. Native Polars Float32 Parquet schema -> caught without string truncation hiding artifacts
+    native_f32_pq = tmp_path / "native_f32.parquet"
+    pl.DataFrame(
+        {
+            "Order_ID": [f"NF-{i}" for i in range(n)],
+            "Price_Each": pl.Series(clean_debt, dtype=pl.Float32),
+            "Order_Date": dates,
+        }
+    ).write_parquet(native_f32_pq)
+    native_res = audit_files_streaming(
+        [native_f32_pq],
+        engine="polars",
+        table_uri=str(native_f32_pq),
+        snapshot_id_or_version="native-f32",
+        policy=FirewallPolicy(block_float32=True),
+        max_memory_mb=16,
+    )
+    assert next(f for f in native_res.receipt.findings if f.detector == "float32_quantization").triggered is True
+    assert native_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL
