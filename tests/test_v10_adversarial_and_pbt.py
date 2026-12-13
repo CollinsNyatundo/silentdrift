@@ -1,0 +1,225 @@
+"""Adversarial 7-state DSSE matrix, Iceberg WAP branch isolation, memory budget & Hypothesis PBT."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from silentdrift import (
+    TIER_1_DETERMINISTIC,
+    TIER_3_HARD_REFUSAL,
+    FirewallPolicy,
+    SilentDriftFirewall,
+    VerificationStatus,
+    compute_schema_hash,
+    sign_receipt_dsse,
+    verify_attestation,
+)
+from silentdrift.firewall import _compute_receipt_hash
+from silentdrift.lakehouse import audit_iceberg_snapshot
+from silentdrift.lakehouse._streaming import MemoryBudgetExceededError, audit_parquet_files
+
+
+def _gen_ed25519_pair() -> tuple[bytes, bytes]:
+    priv = Ed25519PrivateKey.generate()
+    priv_pem = priv.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    pub_pem = priv.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return priv_pem, pub_pem
+
+
+def test_dsse_full_7_state_adversarial_matrix(tmp_path: Path) -> None:
+    """Every VerificationStatus enum member and --require-signed enforcement must be reachable and exact."""
+    priv_pem, pub_pem = _gen_ed25519_pair()
+    _, other_pub_pem = _gen_ed25519_pair()
+
+    csv_p = tmp_path / "ledger.csv"
+    df_clean = pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 101)],
+            "DATE": ["2026-06-15"] * 100,
+            "PRICE": ["19.99"] * 100,
+        }
+    )
+    df_clean.write_csv(csv_p)
+
+    fw = SilentDriftFirewall()
+    rec = fw.evaluate_csv_bytes(csv_p.read_bytes(), csv_p.name)
+    s_hash = compute_schema_hash(pl.read_csv(csv_p, infer_schema=False, n_rows=1))
+
+    att = sign_receipt_dsse(rec, private_key_pem=priv_pem, audited_paths=[csv_p], schema_hash=s_hash)
+    att_p = tmp_path / "att.dsse.json"
+    att_p.write_text(json.dumps(att.to_dict()), encoding="utf-8")
+
+    # 1. VERIFIED
+    r1 = verify_attestation(att_p, csv_p, public_key_pem=pub_pem)
+    # 2. SIGNATURE_INVALID (wrong key)
+    r2 = verify_attestation(att_p, csv_p, public_key_pem=other_pub_pem)
+    # 3. POLICY_MISMATCH
+    r3 = verify_attestation(
+        att_p,
+        csv_p,
+        public_key_pem=pub_pem,
+        expected_policy=FirewallPolicy(enable_benford=True),
+    )
+    # 4. SCHEMA_MISMATCH
+    att_bs = sign_receipt_dsse(rec, private_key_pem=priv_pem, audited_paths=[csv_p], schema_hash="0" * 64)
+    att_bs_p = tmp_path / "att_bad_schema.dsse.json"
+    att_bs_p.write_text(json.dumps(att_bs.to_dict()), encoding="utf-8")
+    r4 = verify_attestation(att_bs_p, csv_p, public_key_pem=pub_pem)
+    # 5. MALFORMED_ENVELOPE
+    mal_p = tmp_path / "malformed.dsse.json"
+    mal_p.write_text(json.dumps({"payloadType": "bad/type", "payload": "!!!", "signatures": []}), encoding="utf-8")
+    r5 = verify_attestation(mal_p, csv_p, public_key_pem=pub_pem)
+    # 6. CONTENT_MISMATCH (1-byte tamper)
+    tampered_p = tmp_path / "ledger_tampered.csv"
+    raw = bytearray(csv_p.read_bytes())
+    raw[-2] = ord("8") if raw[-2] != ord("8") else ord("7")
+    tampered_p.write_bytes(bytes(raw))
+    r6 = verify_attestation(att_p, tampered_p, public_key_pem=pub_pem)
+    # 7. LEGACY_UNSIGNED_SHA256_VALID + require_signed=True rejection
+    legacy_keys = {
+        "receipt_id",
+        "created_at_utc",
+        "actor_key_prefix",
+        "dataset_name",
+        "input_sha256",
+        "row_count",
+        "adjudication_tier",
+        "authenticity_score",
+        "structural_hard_hits",
+        "synthetic_signal_hits",
+        "resolved_columns",
+        "findings",
+    }
+    rd = rec.to_dict()
+    l_base = {k: rd[k] for k in legacy_keys}
+    l_path = tmp_path / "legacy.json"
+    l_path.write_text(
+        json.dumps({**l_base, "elapsed_ms": rd["elapsed_ms"], "receipt_sha256": _compute_receipt_hash(l_base)}),
+        encoding="utf-8",
+    )
+    r7 = verify_attestation(l_path, csv_p, public_key_pem=pub_pem)
+    r7_strict = verify_attestation(l_path, csv_p, public_key_pem=pub_pem, require_signed=True)
+
+    observed = {r1.status, r2.status, r3.status, r4.status, r5.status, r6.status, r7.status}
+    assert observed == set(VerificationStatus)
+    assert r7_strict.status == VerificationStatus.SIGNATURE_INVALID
+
+
+def test_iceberg_staged_branch_wap_keeps_main_untouched(tmp_path: Path) -> None:
+    """Appending corrupted data to an Iceberg 'audit' branch is refused without mutating 'main'."""
+    pyiceberg_sql = pytest.importorskip("pyiceberg.catalog.sql")
+    priv_pem, _ = _gen_ed25519_pair()
+
+    df_clean = pl.DataFrame(
+        {
+            "ID": [str(i) for i in range(1, 101)],
+            "DATE": ["2026-06-15"] * 100,
+            "PRICE": ["19.99"] * 100,
+        }
+    )
+    bad_batch = pl.DataFrame(
+        {
+            "ID": ["ID"] + [str(i) for i in range(201, 250)],
+            "DATE": ["DATE"] + ["2026-06-16"] * 49,
+            "PRICE": ["PRICE"] + ["29.99"] * 49,
+        }
+    )
+
+    wh = tmp_path / "iceberg_wap_wh"
+    wh.mkdir()
+    cat_cfg = {
+        "name": "wap_sql_test",
+        "type": "sql",
+        "uri": f"sqlite:///{(tmp_path / 'wap_catalog.db').as_posix()}",
+        "warehouse": wh.as_posix(),
+    }
+    cat = pyiceberg_sql.SqlCatalog("wap_sql_test", uri=cat_cfg["uri"], warehouse=cat_cfg["warehouse"])
+    cat.create_namespace("prod")
+    tbl = cat.create_table("prod.ledger", schema=df_clean.to_arrow().schema)
+    tbl.append(df_clean.to_arrow())
+    snap_main = tbl.current_snapshot()
+    assert snap_main is not None
+    main_snap_before = snap_main.snapshot_id
+
+    tbl.manage_snapshots().create_branch(snapshot_id=main_snap_before, branch_name="audit").commit()
+    tbl.append(bad_batch.to_arrow(), branch="audit")
+
+    audit_res = audit_iceberg_snapshot(cat_cfg, "prod.ledger", branch="audit", sign_key_pem=priv_pem)
+    tbl_reloaded = cat.load_table("prod.ledger")
+    snap_after = tbl_reloaded.current_snapshot()
+    assert snap_after is not None
+    assert audit_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL
+    assert audit_res.receipt.row_count == 50
+    assert snap_after.snapshot_id == main_snap_before
+    assert len(tbl_reloaded.scan().to_arrow()) == 100
+
+
+def test_streaming_memory_budget_exceeded_deterministic(tmp_path: Path) -> None:
+    """Oversized single-row Parquet files must deterministically raise MemoryBudgetExceededError."""
+    wide_pq = tmp_path / "wide_row.parquet"
+    pl.DataFrame({"BLOB": ["X" * 350_000, "Y" * 350_000]}).write_parquet(wide_pq)
+
+    with pytest.raises(MemoryBudgetExceededError):
+        audit_parquet_files(
+            [wide_pq],
+            engine="parquet",
+            table_uri="local://wide-row",
+            snapshot_id_or_version="v1",
+            max_memory_mb=1,
+        )
+
+
+_PRICE_STRAT = st.one_of(
+    st.floats(min_value=-1e9, max_value=1e9, allow_nan=False, allow_infinity=False),
+    st.just(float("nan")),
+    st.just(float("inf")),
+    st.just(float("-inf")),
+    st.none(),
+)
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    n_rows=st.integers(min_value=0, max_value=30),
+    prices=st.lists(_PRICE_STRAT, min_size=0, max_size=30),
+    cats=st.lists(st.one_of(st.text(min_size=0, max_size=12), st.none()), min_size=0, max_size=30),
+)
+def test_firewall_hypothesis_pbt_determinism_and_no_crash(
+    n_rows: int,
+    prices: list[float | None],
+    cats: list[str | None],
+) -> None:
+    """Firewall must never crash and must emit deterministic verdicts across fuzzed edge-case frames."""
+    fw = SilentDriftFirewall()
+    p_vals = (prices + [0.0] * n_rows)[:n_rows]
+    c_vals = (cats + ["x"] * n_rows)[:n_rows]
+    df_fuzz = pl.DataFrame(
+        {
+            "ID": pl.Series([str(i) for i in range(n_rows)], dtype=pl.String),
+            "DATE": pl.Series(["2026-06-15"] * n_rows, dtype=pl.String),
+            "PRICE": pl.Series(p_vals, dtype=pl.Float64),
+            "CATEGORY": pl.Series(c_vals, dtype=pl.String),
+        }
+    )
+    r_a = fw.evaluate_dataframe(df_fuzz, dataset_name="pbt-fuzz")
+    r_b = fw.evaluate_dataframe(df_fuzz, dataset_name="pbt-fuzz")
+    assert r_a.row_count == n_rows
+    assert r_a.adjudication_tier == r_b.adjudication_tier
+    assert r_a.structural_hard_hits == r_b.structural_hard_hits
+    assert r_a.adjudication_tier in {TIER_1_DETERMINISTIC, TIER_3_HARD_REFUSAL} or r_a.tainted
+    assert len(r_a.receipt_sha256) == 64
