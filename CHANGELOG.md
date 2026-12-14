@@ -2,6 +2,11 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.0.2] - 2026-12-14
+### GitHub Marketplace Metadata Fix
+- Shortened `action.yml` `description` to 115 characters (`< 125` char GitHub Marketplace limit) while retaining CSV/Parquet/cloud URI scope and PolyForm/Commercial license notice.
+- First release published end-to-end via GitHub Marketplace UI + tokenless PyPI OIDC Trusted Publishing (`.github/workflows/release.yml`).
+
 ## [2.0.1] - 2026-12-14
 ### GitHub Marketplace Action, Release Automation & Pipeline Polish
 - **GitHub Marketplace Composite Action (`action.yml`, `cli.py`):**
