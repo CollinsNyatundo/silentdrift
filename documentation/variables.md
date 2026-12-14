@@ -10,7 +10,11 @@
 | `SILENTDRIFT_CORS_ORIGINS` | CORSMiddleware (`app.py`) | Server | Env var (comma-separated allowlist) | N/A | Wildcard `*` explicitly stripped at startup |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | `observability.py` | Server | Env var (optional OTLP collector URL) | N/A | When set, initializes OpenTelemetry SDK spans |
 | `SILENTDRIFT_PG_DSN` | `warehouse_targets.py` | Server | Env var (optional PostgreSQL DSN) | Rotate DB password per policy | Used only for guarded live PostgreSQL COPY target |
-| `GITHUB_OUTPUT` / `GITHUB_STEP_SUMMARY` | `cli.py` (`ci-gate`) | CI Runner | GitHub Actions runtime env vars | N/A | Writes non-secret tier/score/hash outputs in CI |
+| `GITHUB_OUTPUT` / `GITHUB_STEP_SUMMARY` | `cli.py` (`ci-gate`) | CI Runner | GitHub Actions runtime env vars | N/A | Writes non-secret tier/tainted/score/hash outputs in CI |
+| `SILENTDRIFT_SIGNING_KEY_PATH` | `cli.py` | CLI / CI | Env var (path to Ed25519 private key PEM) | Rotate keypair per policy | Grants DSSE v1.0 attestation signing authority; keep outside repo (`*.pem` gitignored) |
+| `SILENTDRIFT_SIGNING_KEY_PEM` | `cli.py` | CLI / CI | Env var (inline Ed25519 private key PEM) | Rotate keypair per policy | Secret signing key material; inject only via CI secret manager |
+| `SILENTDRIFT_ALLOW_HTTP_URIS` | `_uris.py` | CLI / Lakehouse | Env var (`1`/`true` to opt in; default disabled) | N/A | SSRF defense: `http://`/`https://` URIs are blocked unless explicitly opted in |
+| `SILENTDRIFT_BAK_PATH` | `bak_extractor.py` / tests | Local Dev | Env var (optional path to `Sale_2019.bak`) | N/A | Points local extraction tests at a raw SQL Server `.bak` file |
 | `X-API-Key` (runtime header) | API Clients → Sidecar | Client → Server | Issued once via `AuditStore.create_api_key`, stored hashed | Revoke via `revoke_api_key()` & reissue | Compromised key allows scoped calls until revoked |
 
 ## Client-Side Secret Confirmation

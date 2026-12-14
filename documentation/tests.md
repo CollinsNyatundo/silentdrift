@@ -29,10 +29,15 @@
 | Warehouse Chaos Targets (v0.3.0) | SQLite3 live + Postgres/Snowflake/ClickHouse/BigQuery contracts | SQLite3 accepts 5/5 silently; Postgres skips cleanly without DSN | `tests/test_v04_ecosystem.py::test_warehouse_targets_sqlite_live_and_contracts` | Existing |
 | Prometheus `/metrics` & OTel (v0.4.0) | Scoped `metrics:read` exposition | `401` unauth, `403` wrong scope, `200` with `silentdrift_validations_total` | `tests/test_v04_ecosystem.py::test_prometheus_metrics_endpoint_and_scope_enforcement` | Existing |
 | Community Pathology Registry (v0.4.0) | Declarative JSON financial & healthcare rules | Detects `negative_monetary_amount`, `future_dated_settlement`, `duplicate_idempotency_key` | `tests/test_v04_ecosystem.py::test_community_pathology_registry_financial_and_healthcare_rules` | Existing |
-| GitHub Action `ci-gate` (v0.4.0) | PR gate writes outputs & step summary | Exits `2` on Tier-3 and populates `GITHUB_OUTPUT` + `GITHUB_STEP_SUMMARY` | `tests/test_v04_ecosystem.py::test_github_action_ci_gate_outputs_and_step_summary` | Existing |
+| GitHub Action `ci-gate` (v0.4.0–v2.0.1) | PR gate writes outputs (`tier`, `tainted`, `score`, `sha`) & step summary | Exits `2` on Tier-3 by default and populates `GITHUB_OUTPUT` + `GITHUB_STEP_SUMMARY`; live `uses: ./` smoke job in `ci.yml` | `tests/test_v04_ecosystem.py`, `.github/workflows/ci.yml` | Existing |
+| Pure-Python Core, Atomic SQLite & DSSE v1.0 (v0.5.0) | Zero-extras exit `78`, WAL `PRAGMA user_version` migrations, Ed25519 DSSE signing & verification | All 7 `VerificationStatus` states verified; unsigned/tampered rejected | `tests/test_v05_core_and_dsse.py`, `tests/test_v10_adversarial_and_pbt.py` | Existing |
+| Lakehouse Incremental Gates (v0.6.0–v1.2.0) | Iceberg snapshot/branch MoR deletes + Delta `_delta_log` & Z85 Roaring64 DVs | Audits only incremental added files; respects position deletes & deletion vectors; taints equality deletes | `tests/test_v06_lakehouse_gates.py`, `tests/test_v110_hardening.py`, `tests/test_v120_audit_remediation.py` | Existing |
+| SemVer Freeze & Licensing Contract (v1.0.0–v2.0.1) | Public API `__all__`, CLI exit codes, `policy_hash()`, `BaselineBundle` v1.0, `PolyForm-Noncommercial-1.0.0` metadata | Fails CI on any accidental breaking contract or license drift | `tests/test_v10_contract_freeze.py` | Existing |
+| Bounded Streaming CLI & Hypothesis PBT (v1.0.1–v1.1.3) | Flat-memory CSV/Parquet streaming, macro float32 ULP Binomial test, GeoParquet nested safety, monthly panel guard | Zero unhandled crashes across randomized Hypothesis inputs; deterministic `receipt_sha256` | `tests/test_v101_streaming_cli.py`, `tests/test_v111_macro_float32.py`, `tests/test_v10_adversarial_and_pbt.py` | Existing |
+| Audit Remediation & `.bak` Extractor (v1.2.0) | DSSE anti-downgrade, traversal defense, SSRF HTTP block, scalar projection, MTF/MDF binary parser | 100% pass across 13-job Ubuntu/macOS/Windows CI matrix (`>=85%` branch coverage) | `tests/test_v120_audit_remediation.py`, `tests/test_bak_extractor.py` | Existing |
 
 ## Proposed Tests (External / Live)
-- **External Public Dataset ROC Harness** (`guarded live` — `scripts/run_public_roc.py` against user-downloaded UCI Online Retail / Olist / NYC Taxi CSVs in `data/public_real/`).
+- **External Public Dataset ROC Harness** (`guarded live` — `scripts/run_public_roc.py` streaming CSV/Parquet datasets in `data/public_real/`).
 - **PostgreSQL `COPY` live chaos target** (`guarded live` — requires running Docker Postgres container).
 
 ## Gaps

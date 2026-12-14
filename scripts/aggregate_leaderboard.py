@@ -82,8 +82,8 @@ def aggregate_scorecards(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate and aggregate per-engine SilentDrift chaos JSONs.")
     parser.add_argument("input_dir", type=Path)
-    parser.add_argument("--out", type=Path, default=Path("benchmarks/leaderboard_latest.json"))
-    parser.add_argument("--copy-to", type=Path, default=Path("web/data/leaderboard_latest.json"))
+    parser.add_argument("--out", type=Path, default=Path("benchmarks/latest_scorecard.json"))
+    parser.add_argument("--copy-to", type=Path, default=Path("web/data/latest_scorecard.json"))
     args = parser.parse_args(argv)
     lb = aggregate_scorecards(args.input_dir, args.out, copy_to=args.copy_to)
     print(json.dumps({"engines": sorted(lb["engine_summary"].keys()), "out": str(args.out)}, indent=2))

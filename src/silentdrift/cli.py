@@ -199,6 +199,10 @@ def main(argv: list[str] | None = None) -> int:
     p_ci = sub.add_parser("ci-gate", help="GitHub Actions PR gate emitting step summary & action outputs")
     p_ci.add_argument("csv_path", type=str)
     p_ci.add_argument("--name", type=str, default="ci-dataset")
+    p_ci.add_argument("--id-col", type=str, default=None)
+    p_ci.add_argument("--price-col", type=str, default=None)
+    p_ci.add_argument("--date-col", type=str, default=None)
+    p_ci.add_argument("--address-col", type=str, default=None)
     p_ci.add_argument("--registry", type=Path, default=None)
     p_ci.add_argument(
         "--fail-on-refusal",
@@ -434,15 +438,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Input read error: {exc}", file=sys.stderr)
             return EXIT_RUNTIME_ERROR
 
-        mapping = (
-            ColumnMapping(
-                id_col=args.id_col,
-                price_col=args.price_col,
-                date_col=args.date_col,
-                address_col=args.address_col,
-            )
-            if args.cmd == "validate"
-            else None
+        mapping = ColumnMapping(
+            id_col=args.id_col,
+            price_col=args.price_col,
+            date_col=args.date_col,
+            address_col=args.address_col,
         )
         actor_prefix = "github-action" if args.cmd == "ci-gate" else "cli-local"
         dataset_label = args.name or (

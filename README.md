@@ -59,14 +59,15 @@ flowchart LR
     BAK["Raw SQL Server .bak (8KB MDF)"] --> EXT["Zero-SQL Binary Extractor"]
     EXT --> GOLD["Decimal-Exact Golden Ledger"]
     GOLD --> MUT["5-Pathology Chaos Mutator"]
-    MUT --> BENCH["Chaos Benchmark (DuckDB / Polars / Pandas)"]
+    MUT --> BENCH["5-Engine Chaos Benchmark (DuckDB/Polars/Pandas/DataFusion/SQLite)"]
     BENCH --> UI["Compliance & Leaderboard Web UI (web/)"]
 
-    IN["Incoming CSV / DataFrame"] --> FW["O(N) Data-Forensics Firewall"]
+    IN["CSV / Parquet / s3:// / Iceberg / Delta"] --> FW["O(N) Streaming Data-Forensics Firewall"]
+    BASE["Portable 1D Baseline (baseline.json)"] --> FW
     FW --> ADJ["3-Tier Evidential Adjudicator"]
-    ADJ --> RCPT["SHA-256 Immutable Receipt (SQLite WAL)"]
-    ADJ --> MLF["MLflow Pre-Training Gate"]
-    ADJ --> API["Hardened FastAPI Sidecar"]
+    ADJ --> RCPT["SHA-256 Receipt + DSSE v1.0 Ed25519 Attestation"]
+    ADJ --> MLF["MLflow / Airflow / GitHub Action Gate"]
+    ADJ --> API["Hardened FastAPI Sidecar (SQLite WAL)"]
 ```
 
 ---
@@ -88,7 +89,7 @@ pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artif
 pip install "silentdrift[all]"           # All optional runtime extras
 ```
 
-### v1.1.0 Workflows (Baselines, DSSE v1.0 Attestations, Lakehouse MoR/DV & Cloud URIs)
+### v2.0.x Workflows (Baselines, DSSE v1.0 Attestations, Lakehouse MoR/DV, Cloud URIs & GitHub Action)
 
 ```bash
 # 1. Create a portable 1D baseline bundle (baseline.json)
@@ -147,9 +148,24 @@ silentdrift recover-keys path/to/corrupted_keys.csv
 # Inspect or export the 8-signature Community Pathology Registry
 silentdrift registry
 
-# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v2.0.0`)
+# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v2`)
 silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
+
+### GitHub Actions Marketplace Gate
+> **Licensing Notice:** Free for non-commercial use under `PolyForm-Noncommercial-1.0.0`; commercial/for-profit CI usage requires a [Commercial License](COMMERCIAL-LICENSE.md).
+
+```yaml
+- name: SilentDrift Data-Integrity Gate
+  id: sd
+  uses: CollinsNyatundo/silentdrift@v2
+  with:
+    path: data/incoming_payouts.parquet
+    dataset-name: nightly-payouts
+    max-memory-mb: "256"
+    fail-on-refusal: "true"
+```
+Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`.
 
 ### Local Development & Tests
 ```bash

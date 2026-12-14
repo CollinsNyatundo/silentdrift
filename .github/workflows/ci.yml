@@ -3,6 +3,10 @@ name: SilentDrift CI
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -65,3 +69,43 @@ jobs:
       - name: Verify zero-extras core CLI works and uninstalled extras exit 78
         run: |
           python -c "import os, subprocess; cli = 'clean_venv/Scripts/silentdrift.exe' if os.name == 'nt' else 'clean_venv/bin/silentdrift'; py = 'clean_venv/Scripts/python.exe' if os.name == 'nt' else 'clean_venv/bin/python'; subprocess.check_call([cli, '--version']); subprocess.check_call([py, '-c', 'import silentdrift; print(silentdrift.__version__)']); r = subprocess.run([cli, 'serve']); assert r.returncode == 78, f'Expected exit 78, got {r.returncode}'"
+
+  action-smoke-test:
+    name: composite action smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate sample clean CSV fixture
+        shell: bash
+        run: |
+          cat <<'EOF' > /tmp/sd_smoke.csv
+          Order_ID,Product,Quantity_Ordered,Price_Each,Order_Date,Purchase_Address
+          100001,USB-C Cable,2,11.95,2026-01-15 10:12:00,"123 Main St, Seattle, WA 98101"
+          100002,27in Monitor,1,149.99,2026-01-16 14:22:00,"456 Oak Ave, Austin, TX 73301"
+          100003,AA Batteries,4,3.84,2026-01-17 09:05:00,"789 Pine Rd, Boston, MA 02101"
+          EOF
+      - name: Run local SilentDrift composite action
+        id: sd
+        uses: ./
+        with:
+          path: /tmp/sd_smoke.csv
+          dataset-name: ci-action-smoke
+          package-spec: "."
+          max-memory-mb: "64"
+          id-col: Order_ID
+          price-col: Price_Each
+          date-col: Order_Date
+          address-col: Purchase_Address
+      - name: Assert Action outputs
+        shell: bash
+        env:
+          OUT_TIER: ${{ steps.sd.outputs.tier }}
+          OUT_TAINTED: ${{ steps.sd.outputs.tainted }}
+          OUT_SCORE: ${{ steps.sd.outputs.authenticity_score }}
+          OUT_SHA: ${{ steps.sd.outputs.receipt_sha256 }}
+        run: |
+          echo "tier=$OUT_TIER tainted=$OUT_TAINTED score=$OUT_SCORE sha=$OUT_SHA"
+          test "$OUT_TIER" = "TIER_1_DETERMINISTIC"
+          test "$OUT_TAINTED" = "false"
+          test -n "$OUT_SCORE"
+          test -n "$OUT_SHA"

@@ -1,0 +1,67 @@
+name: Release & PyPI Trusted Publish
+
+# Triggered when a GitHub Release is published via the Web UI so that
+# GitHub Marketplace publication (which requires the UI checkbox + 2FA)
+# works seamlessly without being bypassed by an API-created release.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build-dist:
+    name: Build pure-Python wheel & sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build distribution artifacts
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+          python -c "import pathlib; assert list(pathlib.Path('dist').glob('*-py3-none-any.whl'))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+  pypi-publish:
+    name: Publish to PyPI via OIDC Trusted Publishing
+    needs: build-dist
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/silentdrift
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  update-major-tag:
+    name: Update floating v2 Action tag
+    needs: pypi-publish
+    if: ${{ !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v2.') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Move floating v2 tag to released commit
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa v2 -m "Update floating v2 tag to ${RELEASE_TAG}" "${RELEASE_TAG}^{commit}"
+          git push origin refs/tags/v2 --force

@@ -1,28 +1,111 @@
 name: "SilentDrift Data-Integrity Gate"
-description: "Run SilentDrift O(N) financial & ML data-forensics firewall on CSV datasets in GitHub Actions PRs."
+description: "O(N) financial & ML data-forensics firewall for CSV, Parquet & cloud URIs. Free for non-commercial use (PolyForm-Noncommercial-1.0.0); commercial CI requires a Commercial License."
 author: "Collins Nyatundo Nyagaka"
+
+branding:
+  icon: "shield"
+  color: "blue"
 
 inputs:
   path:
-    description: "Path to CSV dataset to validate"
+    description: "Path or cloud URI (s3://, gs://, abfs://) to a CSV or Parquet dataset to validate"
     required: true
   dataset-name:
-    description: "Logical dataset name for the audit receipt"
+    description: "Logical dataset name recorded in the audit receipt"
     required: false
     default: "ci-dataset"
   fail-on-refusal:
-    description: "Fail the CI job if adjudicated as TIER_3_HARD_REFUSAL"
+    description: "Fail the CI job (exit 2) if adjudicated as TIER_3_HARD_REFUSAL"
     required: false
     default: "true"
   registry:
     description: "Optional path to a Community Pathology Registry JSON file"
     required: false
     default: ""
+  baseline:
+    description: "Optional path to a portable 1D BaselineBundle JSON (baseline.json) for Wasserstein/PSI/TVD drift checks"
+    required: false
+    default: ""
+  policy:
+    description: "Optional path to a FirewallPolicy JSON file"
+    required: false
+    default: ""
+  sign-key:
+    description: "Optional path to an Ed25519 private key PEM file for DSSE v1.0 attestation signing (requires extras: crypto)"
+    required: false
+    default: ""
+  out-attestation:
+    description: "Optional output path for the signed DSSE v1.0 attestation JSON"
+    required: false
+    default: ""
+  out-metadata:
+    description: "Optional output path for lakehouse snapshot metadata JSON"
+    required: false
+    default: ""
+  max-memory-mb:
+    description: "Optional streaming memory budget in MiB for large CSV/Parquet files (e.g. 64 or 256)"
+    required: false
+    default: ""
+  strict-taint:
+    description: "Escalate probabilistic Tier 2 taint findings to TIER_3_HARD_REFUSAL (true | false)"
+    required: false
+    default: "false"
+  taint-exit-code:
+    description: "Optional non-zero exit code when receipt.tainted is true (e.g. 3)"
+    required: false
+    default: ""
+  delimiter:
+    description: "CSV column delimiter override (default: ',')"
+    required: false
+    default: ""
+  encoding:
+    description: "CSV text encoding override (e.g. utf-8, latin1, utf-16)"
+    required: false
+    default: ""
+  comment-prefix:
+    description: "Optional leading comment prefix to skip in CSV files (e.g. '#')"
+    required: false
+    default: ""
+  storage-options:
+    description: "Optional JSON string of fsspec storage options for s3://, gs://, or abfs:// URIs"
+    required: false
+    default: ""
+  id-col:
+    description: "Optional explicit ID column name override"
+    required: false
+    default: ""
+  price-col:
+    description: "Optional explicit price/amount column name override"
+    required: false
+    default: ""
+  date-col:
+    description: "Optional explicit date/timestamp column name override"
+    required: false
+    default: ""
+  address-col:
+    description: "Optional explicit address/geo column name override"
+    required: false
+    default: ""
+  extras:
+    description: "Optional comma-separated SilentDrift extras to install (e.g. 'crypto' or 'crypto,cloud')"
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to configure for the action runner"
+    required: false
+    default: "3.11"
+  package-spec:
+    description: "Package specifier to install (default: PyPI v2.x; override with '.' for local testing)"
+    required: false
+    default: "silentdrift>=2.0.0,<3.0.0"
 
 outputs:
   tier:
     description: "Adjudication tier (TIER_1_DETERMINISTIC | TIER_2_PROBABILISTIC | TIER_3_HARD_REFUSAL)"
     value: ${{ steps.gate.outputs.tier }}
+  tainted:
+    description: "Whether probabilistic/advisory taint flags were raised (true | false)"
+    value: ${{ steps.gate.outputs.tainted }}
   authenticity_score:
     description: "Composite authenticity score (0.0 to 1.0)"
     value: ${{ steps.gate.outputs.authenticity_score }}
@@ -36,10 +119,24 @@ runs:
     - name: Setup Python
       uses: actions/setup-python@v5
       with:
-        python-version: "3.11"
+        python-version: ${{ inputs.python-version }}
     - name: Install SilentDrift
       shell: bash
-      run: pip install --quiet "silentdrift>=2.0.0"
+      env:
+        INPUT_PACKAGE_SPEC: ${{ inputs.package-spec }}
+        INPUT_EXTRAS: ${{ inputs.extras }}
+      run: |
+        if [ -n "$INPUT_EXTRAS" ]; then
+          if [ "$INPUT_PACKAGE_SPEC" = "." ]; then
+            pip install --quiet ".[${INPUT_EXTRAS}]"
+          else
+            PKG_NAME="${INPUT_PACKAGE_SPEC%%[<>=!~]*}"
+            PKG_VER="${INPUT_PACKAGE_SPEC#"$PKG_NAME"}"
+            pip install --quiet "${PKG_NAME}[${INPUT_EXTRAS}]${PKG_VER}"
+          fi
+        else
+          pip install --quiet "$INPUT_PACKAGE_SPEC"
+        fi
     - name: Run SilentDrift CI Gate
       id: gate
       shell: bash
@@ -48,6 +145,22 @@ runs:
         INPUT_DATASET_NAME: ${{ inputs.dataset-name }}
         INPUT_FAIL_ON_REFUSAL: ${{ inputs.fail-on-refusal }}
         INPUT_REGISTRY: ${{ inputs.registry }}
+        INPUT_BASELINE: ${{ inputs.baseline }}
+        INPUT_POLICY: ${{ inputs.policy }}
+        INPUT_SIGN_KEY: ${{ inputs.sign-key }}
+        INPUT_OUT_ATTESTATION: ${{ inputs.out-attestation }}
+        INPUT_OUT_METADATA: ${{ inputs.out-metadata }}
+        INPUT_MAX_MEMORY_MB: ${{ inputs.max-memory-mb }}
+        INPUT_STRICT_TAINT: ${{ inputs.strict-taint }}
+        INPUT_TAINT_EXIT_CODE: ${{ inputs.taint-exit-code }}
+        INPUT_DELIMITER: ${{ inputs.delimiter }}
+        INPUT_ENCODING: ${{ inputs.encoding }}
+        INPUT_COMMENT_PREFIX: ${{ inputs.comment-prefix }}
+        INPUT_STORAGE_OPTIONS: ${{ inputs.storage-options }}
+        INPUT_ID_COL: ${{ inputs.id-col }}
+        INPUT_PRICE_COL: ${{ inputs.price-col }}
+        INPUT_DATE_COL: ${{ inputs.date-col }}
+        INPUT_ADDRESS_COL: ${{ inputs.address-col }}
       run: |
         ARGS=("ci-gate" "$INPUT_PATH" "--name" "$INPUT_DATASET_NAME")
         if [ "$INPUT_FAIL_ON_REFUSAL" = "true" ]; then
@@ -55,7 +168,21 @@ runs:
         else
           ARGS+=("--no-fail-on-refusal")
         fi
-        if [ -n "$INPUT_REGISTRY" ]; then
-          ARGS+=("--registry" "$INPUT_REGISTRY")
-        fi
+        if [ -n "$INPUT_REGISTRY" ]; then ARGS+=("--registry" "$INPUT_REGISTRY"); fi
+        if [ -n "$INPUT_BASELINE" ]; then ARGS+=("--baseline" "$INPUT_BASELINE"); fi
+        if [ -n "$INPUT_POLICY" ]; then ARGS+=("--policy" "$INPUT_POLICY"); fi
+        if [ -n "$INPUT_SIGN_KEY" ]; then ARGS+=("--sign-key" "$INPUT_SIGN_KEY"); fi
+        if [ -n "$INPUT_OUT_ATTESTATION" ]; then ARGS+=("--out-attestation" "$INPUT_OUT_ATTESTATION"); fi
+        if [ -n "$INPUT_OUT_METADATA" ]; then ARGS+=("--out-metadata" "$INPUT_OUT_METADATA"); fi
+        if [ -n "$INPUT_MAX_MEMORY_MB" ]; then ARGS+=("--max-memory-mb" "$INPUT_MAX_MEMORY_MB"); fi
+        if [ "$INPUT_STRICT_TAINT" = "true" ]; then ARGS+=("--strict-taint"); fi
+        if [ -n "$INPUT_TAINT_EXIT_CODE" ]; then ARGS+=("--taint-exit-code" "$INPUT_TAINT_EXIT_CODE"); fi
+        if [ -n "$INPUT_DELIMITER" ]; then ARGS+=("--delimiter" "$INPUT_DELIMITER"); fi
+        if [ -n "$INPUT_ENCODING" ]; then ARGS+=("--encoding" "$INPUT_ENCODING"); fi
+        if [ -n "$INPUT_COMMENT_PREFIX" ]; then ARGS+=("--comment-prefix" "$INPUT_COMMENT_PREFIX"); fi
+        if [ -n "$INPUT_STORAGE_OPTIONS" ]; then ARGS+=("--storage-options" "$INPUT_STORAGE_OPTIONS"); fi
+        if [ -n "$INPUT_ID_COL" ]; then ARGS+=("--id-col" "$INPUT_ID_COL"); fi
+        if [ -n "$INPUT_PRICE_COL" ]; then ARGS+=("--price-col" "$INPUT_PRICE_COL"); fi
+        if [ -n "$INPUT_DATE_COL" ]; then ARGS+=("--date-col" "$INPUT_DATE_COL"); fi
+        if [ -n "$INPUT_ADDRESS_COL" ]; then ARGS+=("--address-col" "$INPUT_ADDRESS_COL"); fi
         silentdrift "${ARGS[@]}"

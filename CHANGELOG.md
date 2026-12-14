@@ -2,6 +2,19 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.0.1] - 2026-12-14
+### GitHub Marketplace Action, Release Automation & Pipeline Polish
+- **GitHub Marketplace Composite Action (`action.yml`, `cli.py`):**
+  - Added optional `branding:` (`shield` / `blue`), full `v2.0.x` inputs (`baseline`, `policy`, `sign-key`, `out-attestation`, `out-metadata`, `max-memory-mb`, `strict-taint`, `taint-exit-code`, `delimiter`, `encoding`, `comment-prefix`, `storage-options`, `id-col`, `price-col`, `date-col`, `address-col`, `extras`, `python-version`, `package-spec`), declared missing `tainted` output, pinned `"silentdrift>=2.0.0,<3.0.0"`, and added explicit `PolyForm-Noncommercial-1.0.0` / Commercial License Marketplace notice.
+  - Added `--id-col`, `--price-col`, `--date-col`, and `--address-col` overrides to `silentdrift ci-gate`.
+- **CI/CD & OIDC Release Automation (`.github/workflows/ci.yml`, `release.yml`, `chaos-leaderboard.yml`):**
+  - Added `concurrency:` cancellation and a live `action-smoke-test` (`uses: ./`) job to `ci.yml`.
+  - Added `.github/workflows/release.yml` triggered on `release: types: [published]` (compatible with GitHub Marketplace Web UI publishing), automating wheel/sdist build, tokenless PyPI OIDC Trusted Publishing, and floating `v2` major tag updates.
+  - Unified `chaos-leaderboard.yml` and `scripts/aggregate_leaderboard.py` on `latest_scorecard.json` (matching `web/index.html`, `README.md`, and `api/app.py`), regenerated 5-engine `latest_scorecard.json` (`DuckDB`, `Polars`, `Pandas`, `DataFusion`, `SQLite`) and `v2.0.1` `web/data/sample_receipts.json`.
+- **Streaming ROC Calibration & Repo Hygiene (`scripts/run_public_roc.py`, docs, `.gitignore`):**
+  - Upgraded `scripts/run_public_roc.py` to stream CSV and Parquet via `audit_files_streaming()` and compute empirical `tpr`, `fpr`, and `throughput_rows_per_sec`.
+  - Synced `README.md`, `ROADMAP.md`, `documentation/*`, `docs/02-TRD.md`, `docs/07-SECURITY-FRAMEWORK.md`, hardened `.gitignore` (`*.pem`, `*.key`, `.coverage*`, `.hypothesis/`, `clean_venv/`, `artifacts/`), and removed stale `concepts_brief.md`.
+
 ## [2.0.0] - 2026-12-14
 ### Licensing (Breaking Legal Change)
 - **Dual-Licensed (`PolyForm-Noncommercial-1.0.0` + Paid Commercial License):**

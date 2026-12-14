@@ -1,34 +1,38 @@
 # Architecture — SilentDrift
 
 ## Product Overview & Key Assumptions
-**SilentDrift** is an open-source Pre-Ingestion Financial & ML Data-Integrity Firewall and Cross-Engine Silent-Corruption Chaos Benchmark (`Python 3.11+`, `FastAPI`, `Polars`, `DuckDB`, `Pandas`, `React/Vite`).
-- **Core Assumption:** Query engines silently accept corrupted exports; therefore every CSV/DataFrame batch is parsed strictly as strings (`infer_schema=False`) and evaluated by vectorized `O(N)` schema-agnostic structural & statistical detectors (auto-resolving arbitrary ID, currency, ISO-8601 date, 3/4-part address, and normalized `city`/`state`/`zip` columns) before warehouse load or MLflow training.
+**SilentDrift** is a source-available, dual-licensed (`PolyForm-Noncommercial-1.0.0` + Commercial License) Pre-Ingestion Financial & ML Data-Integrity Firewall, Lakehouse Incremental Diff Gate, and 5-Engine Silent-Corruption Chaos Benchmark (`Python 3.11+`, pure-Python `polars` + `numpy` core).
+- **Core Assumption:** Query engines silently accept corrupted exports; therefore every CSV, Parquet, or cloud-object batch is evaluated by bounded-memory `O(N)` schema-agnostic structural & statistical detectors (auto-resolving arbitrary ID, currency, ISO-8601 date, 3/4-part address, and normalized `city`/`state`/`zip` columns, plus scalar column projection for nested GeoParquet) before warehouse load, lakehouse commit, or MLflow training.
 - **No transactional email** — no `emails.md`.
-- **No scheduled background cron jobs** — no `cron.md`.
 - **No embedded LLM agents or tool-calling workflows** — no `automation.md`.
 - **Static leaderboard UI only (no dynamic SSR bot routes)** — no `seo.md`.
 
 ## Tech Stack
-- **Core Library & CLI:** Python 3.11+, Polars, DuckDB, Pandas, NumPy, SciPy, `decimal.Decimal`.
-- **Sidecar API:** FastAPI, Pydantic v2 (`extra="forbid"`), Uvicorn, SQLite3 (WAL mode).
-- **Integrations:** MLflow pre-training gate, `dlt` resource validator, Airflow PythonOperator adapter.
-- **Web Dashboard:** Static React/TypeScript/Vite build (`web/`) reading `benchmarks/latest_scorecard.json`.
+- **Pure-Python Core & CLI (`py3-none-any.whl`):** Python 3.11+, Polars (`>=1.0.0`), NumPy (`>=1.26.0`), `decimal.Decimal`, SQLite3 (WAL mode).
+- **Optional Lazy Extras (exit `78` when uninstalled):**
+  - `[crypto]`: `cryptography`, `rfc8785` (DSSE v1.0 Ed25519 signing & air-gapped verification).
+  - `[iceberg]` / `[delta]` / `[cloud]`: `pyiceberg`, `deltalake`, `pyarrow`, `pyroaring`, `fsspec` (`s3://`, `gs://`, `abfs://`).
+  - `[server]`: FastAPI, Pydantic v2 (`extra="forbid"`), Uvicorn.
+  - `[mlflow]`: MLflow pre-training gate & DSSE artifact logging.
+  - `[benchmark]`: DuckDB, Pandas, DataFusion (plus built-in Polars & SQLite3).
+- **Integrations:** GitHub Marketplace Composite Action (`action.yml`), MLflow pre-training gate, `dlt` resource validator, Airflow PythonOperator adapter.
+- **Web Dashboard:** Zero-build static HTML/CSS/JS console (`web/index.html`) reading `web/data/latest_scorecard.json` and `web/data/sample_receipts.json`.
 
 ## Auth, Claims & Trust Boundaries
 ```
-[Untrusted Client / Pipeline]
-   │  X-API-Key header + <=10MB UTF-8 CSV
-   ▼  (Trust Boundary 1: API Key SHA-256 constant-time lookup + Scope Check + Rate Limit)
-[FastAPI Sidecar: src/silentdrift/api/app.py]
-   │  In-memory BytesIO parse (never written to disk)
-   ▼  (Trust Boundary 2: Parameterized SQLite WAL INSERT/SELECT only)
-[AuditStore: src/silentdrift/storage.py]
+[Untrusted Client / Pipeline / Cloud URI]
+   │  X-API-Key header + <=10MB UTF-8 CSV or JSON (or CLI/Action local/S3/GCS/ABFS URI; HTTP/HTTPS blocked by default)
+   ▼  (Trust Boundary 1: Pre-auth Rate Limit + API Key SHA-256 constant-time lookup + Scope Check)
+[FastAPI Sidecar: src/silentdrift/api/app.py  |  Streaming Engine: src/silentdrift/lakehouse/_streaming.py]
+   │  Bounded memory budget (--max-memory-mb), scalar column projection, fail-fast CSV quote guard
+   ▼  (Trust Boundary 2: Parameterized SQLite WAL INSERT/SELECT + DSSE v1.0 Ed25519 anti-downgrade verification)
+[AuditStore: src/silentdrift/storage.py  |  Attestation: src/silentdrift/attestation.py]
 ```
 
 ## Known Risks / Assumptions
-- **Compressed SQL Server `.bak` files:** `src/silentdrift/bak_extractor.py` currently parses uncompressed MTF/MDF backups (`Sale_2019.bak`); compressed backups raise `ValueError` until v0.2.0.
+- **Compressed SQL Server `.bak` files:** `src/silentdrift/bak_extractor.py` supports both uncompressed and gzip/zlib-compressed MTF/MDF streams (since `v0.3.0`).
 - **In-memory rate limiter:** `SlidingWindowRateLimiter` in `src/silentdrift/api/app.py` is process-local; multi-worker deployments should back it with Redis.
-- **Regional single-ZIP merchants:** `_detect_zip_city_entropy_and_birthday_collisions` in `src/silentdrift/firewall.py` intentionally skips batches with `<3` cities to avoid false positives on local merchants.
+- **Regional single-ZIP merchants:** `_detect_zip_city_entropy_and_birthday_collisions` intentionally skips batches with `<3` cities to avoid false positives on local merchants.
 
 ## Related Documents
 - [flows.md](flows.md) — Runtime permission & side-effect journeys

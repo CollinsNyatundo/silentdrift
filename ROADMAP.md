@@ -1,4 +1,4 @@
-# SilentDrift Open-Source Roadmap
+# SilentDrift Roadmap (Source-Available / Dual-Licensed)
 
 ## v0.1.0 – v0.4.0 — Core Forensics, Chaos Benchmark, PK Recovery & Ecosystem (Completed)
 - [x] Complete 6-document engineering spec (`docs/01-PRD.md`..`06-IMPLEMENTATION-PLAN.md`), 75-Vulnerability Security Framework, and 5 ADRs.
@@ -26,12 +26,17 @@
 - [x] Bounded `O(1)` full-stream detector parity for `year_day_swap` and `geo_entropy_birthday_paradox`, nested/Binary GeoParquet safety (`v1.1.2`), and `YYYY-MM-01` monthly panel guard (`v1.1.3`).
 - [x] Delta Lake Deletion Vector Z85 + Roaring64 decoding (`_deletion_vectors.py`), Iceberg MoR position-delete filtering & equality-delete metadata, and `s3://`/`gs://`/`abfs://`/`memory://` remote URI streaming (`_uris.py`).
 
-## v1.2.0 — Security-Hardened Attestations, Scalar Parquet Projection & Full-System Audit Remediation (Current Release)
+## v1.2.0 — Security-Hardened Attestations, Scalar Parquet Projection & Full-System Audit Remediation (Completed)
 - [x] Cryptographic anti-downgrade in `verify_attestation()` (enforcing signed DSSE whenever `--public-key`/`--policy` is supplied, target SHA-256 verification in legacy mode, directory path-traversal defense, authenticated `keyid` attribution).
 - [x] Composite `action.yml` shell-quoting and `env:` injection hardening, `ci-gate` fail-closed default (`--fail-on-refusal` / `--no-fail-on-refusal`), SQLite connection/WAL leak fix, bounded `/v1/validate/json` + pre-auth rate limiting + JSON log escaping, and SSRF protection blocking `http://`/`https://` URIs by default.
 - [x] Scalar column projection (`columns=scalar_cols, use_threads=False`) + Arrow pool release + unused-reservoir bypass in `_streaming.py`, eager-vs-streaming parity (`ddmmyy_key_wipe` + `float32_quantization`), Delta `add.path` URL-decoding + DV CRC32/cardinality checks, and Iceberg MoR equality-delete tainting.
 
-## v1.3+ — Future Roadmap
+## v2.0.0 – v2.0.1 — PolyForm Noncommercial + Commercial Dual-Licensing & GitHub Marketplace Action (Current Release)
+- [x] Dual-licensed starting at `v2.0.0`: `PolyForm-Noncommercial-1.0.0` (`LICENSE`) for non-commercial use + Paid Commercial License (`COMMERCIAL-LICENSE.md`) for for-profit/production use; prior `<= v1.2.0` releases remain MIT.
+- [x] GitHub Marketplace-ready composite Action (`action.yml` with `v2.0.x` inputs/outputs including `tainted`, `branding:`, `ci-gate` column overrides, live `uses: ./` CI smoke test, and `release.yml` PyPI OIDC Trusted Publishing + floating `v2` tag automation).
+- [x] Unified 5-engine `latest_scorecard.json` leaderboard pipeline, `v2.0.1` `sample_receipts.json`, and streaming Parquet/CSV ROC calibration (`scripts/run_public_roc.py`).
+
+## v2.1+ — Future Roadmap
 - [ ] Standalone `silentdrift-web` (`wasm-pack --target web`) zero-upload CSV browser scanner on `https://collinsnyagaka.com`.
 - [ ] Optional `silentdrift[ml]` 3-fold `HistGradientBoostingClassifier` C2ST + bivariate Spearman/Cramér's V drift.
 - [ ] Sigstore/Rekor transparency log submission, KMS/HSM signing providers, and CRL/OCSP key revocation.
