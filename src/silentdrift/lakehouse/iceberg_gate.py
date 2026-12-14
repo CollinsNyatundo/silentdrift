@@ -5,10 +5,74 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import polars as pl
+
 from silentdrift.baseline import BaselineBundle
 from silentdrift.firewall import ColumnMapping, FirewallPolicy
 from silentdrift.lakehouse._streaming import LakehouseGateResult, MemoryBudgetExceededError, audit_parquet_files
 from silentdrift.lakehouse._uris import normalize_object_uri, normalize_target, open_pyarrow_parquet
+
+
+def _read_iceberg_equality_deletes(
+    delete_specs: list[tuple[Path | str, list[int] | None]],
+    table_schema: Any,
+    storage_options: dict[str, Any] | None = None,
+    *,
+    max_memory_mb: int = 1024,
+) -> tuple[list[tuple[list[str], pl.DataFrame]], int]:
+    """Read Iceberg v2/v3 equality-delete Parquet files into bounded deduplicated Polars key frames.
+
+    Returns ``(filters, unresolved_file_count)`` where each filter is ``(key_cols, key_df)``.
+    Any delete file with missing/unresolvable ``equality_ids`` increments ``unresolved_file_count``
+    so callers can fail-safe by tainting the receipt.
+    """
+    max_entries = max(max_memory_mb, 1) * 10_000
+    total_entries = 0
+    unresolved_files = 0
+    grouped: dict[tuple[str, ...], list[pl.DataFrame]] = {}
+
+    for target, eq_ids in delete_specs:
+        if not eq_ids or table_schema is None:
+            unresolved_files += 1
+            continue
+        col_names: list[str] = []
+        resolved_ok = True
+        for fid in eq_ids:
+            try:
+                field = table_schema.find_field(int(fid))
+                col_names.append(str(field.name))
+            except Exception:
+                resolved_ok = False
+                break
+        if not resolved_ok or not col_names:
+            unresolved_files += 1
+            continue
+
+        pf = open_pyarrow_parquet(target, storage_options=storage_options)
+        avail_cols = set(pf.schema_arrow.names)
+        if not all(c in avail_cols for c in col_names):
+            unresolved_files += 1
+            continue
+
+        key_tuple = tuple(col_names)
+        bucket = grouped.setdefault(key_tuple, [])
+        for rb in pf.iter_batches(batch_size=65_536, columns=col_names, use_threads=False):
+            df_raw = pl.from_arrow(rb)
+            df_batch = df_raw if isinstance(df_raw, pl.DataFrame) else df_raw.to_frame()
+            df_uniq = df_batch.unique()
+            total_entries += len(df_uniq)
+            if total_entries > max_entries:
+                raise MemoryBudgetExceededError(
+                    f"Iceberg equality-delete index exceeded bounded ceiling ({max_entries:,d} keys for max_memory_mb={max_memory_mb})."
+                )
+            bucket.append(df_uniq)
+
+    filters: list[tuple[list[str], pl.DataFrame]] = []
+    for key_tuple, frames in grouped.items():
+        if frames:
+            combined = pl.concat(frames, how="vertical_relaxed").unique()
+            filters.append((list(key_tuple), combined))
+    return filters, unresolved_files
 
 
 def _read_iceberg_position_deletes(
@@ -89,6 +153,7 @@ def audit_iceberg_snapshot(
 
     added_data_paths: list[Path | str] = []
     pos_delete_paths: list[Path | str] = []
+    eq_delete_specs: list[tuple[Path | str, list[int] | None]] = []
     mor_position_delete_files = 0
     mor_equality_delete_files = 0
     skipped_delete_files = 0
@@ -113,6 +178,9 @@ def audit_iceberg_snapshot(
             skipped_delete_files += 1
             if content_type == 2:
                 mor_equality_delete_files += 1
+                raw_eq_ids = df_struct.get("equality_ids")
+                eq_ids_list = [int(x) for x in raw_eq_ids] if raw_eq_ids else None
+                eq_delete_specs.append((norm_target, eq_ids_list))
 
     deleted_positions_by_file = (
         _read_iceberg_position_deletes(
@@ -123,6 +191,17 @@ def audit_iceberg_snapshot(
         if pos_delete_paths
         else None
     )
+    equality_delete_filters: list[tuple[list[str], pl.DataFrame]] | None = None
+    mor_unresolved_equality_delete_files = 0
+    if eq_delete_specs:
+        table_schema = table.schema() if hasattr(table, "schema") and callable(table.schema) else None
+        equality_delete_filters, mor_unresolved_equality_delete_files = _read_iceberg_equality_deletes(
+            eq_delete_specs,
+            table_schema,
+            storage_options=storage_options,
+            max_memory_mb=max_memory_mb,
+        )
+
     table_location = normalize_target(str(table.location()))
     base_dir: Path | str | None = (
         table_location if (isinstance(table_location, str) or table_location.exists()) else None
@@ -141,8 +220,13 @@ def audit_iceberg_snapshot(
         column_mapping=column_mapping,
         storage_options=storage_options,
         deleted_positions_by_file=deleted_positions_by_file,
+        equality_delete_filters=equality_delete_filters,
         extra_metadata={
             "mor_position_delete_files": mor_position_delete_files,
             "mor_equality_delete_files": mor_equality_delete_files,
+            "mor_equality_deletes_applied": bool(
+                mor_equality_delete_files > 0 and mor_unresolved_equality_delete_files == 0
+            ),
+            "mor_unresolved_equality_delete_files": mor_unresolved_equality_delete_files,
         },
     )

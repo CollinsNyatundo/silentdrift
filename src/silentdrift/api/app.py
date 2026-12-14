@@ -133,12 +133,95 @@ class SlidingWindowRateLimiter:
             return True
 
 
+_REDIS_SLIDING_WINDOW_LUA = """
+local key = KEYS[1]
+local now_ms = tonumber(ARGV[1])
+local window_ms = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+redis.call('ZREMRANGEBYSCORE', key, '-inf', now_ms - window_ms)
+local current = redis.call('ZCARD', key)
+if current >= limit then
+    return 0
+end
+redis.call('ZADD', key, now_ms, member)
+redis.call('PEXPIRE', key, window_ms + 1000)
+return 1
+"""
+
+
+class RedisSlidingWindowRateLimiter:
+    """Atomic Redis Lua sorted-set sliding-window rate limiter for multi-worker deployments."""
+
+    def __init__(
+        self,
+        redis_client: Any,
+        *,
+        max_requests: int = 60,
+        window_seconds: int = 60,
+        key_prefix: str = "silentdrift:rl:",
+        fail_open: bool = False,
+    ) -> None:
+        self._client = redis_client
+        self.max_requests = max_requests
+        self.window_seconds = window_seconds
+        self.key_prefix = key_prefix
+        self.fail_open = fail_open
+
+    @classmethod
+    def from_url(
+        cls,
+        redis_url: str,
+        *,
+        max_requests: int = 60,
+        window_seconds: int = 60,
+        key_prefix: str = "silentdrift:rl:",
+        fail_open: bool = False,
+    ) -> RedisSlidingWindowRateLimiter:
+        try:
+            import redis as redis_lib  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise ImportError(
+                "Missing optional dependency 'redis'. Install with: pip install \"silentdrift[redis]\""
+            ) from exc
+        client = redis_lib.Redis.from_url(redis_url, decode_responses=True, socket_timeout=2.0)
+        return cls(
+            client,
+            max_requests=max_requests,
+            window_seconds=window_seconds,
+            key_prefix=key_prefix,
+            fail_open=fail_open,
+        )
+
+    def check(self, key: str) -> bool:
+        now_ms = int(time.time() * 1000)
+        window_ms = int(self.window_seconds * 1000)
+        member = f"{now_ms}:{uuid.uuid4().hex}"
+        full_key = f"{self.key_prefix}{key}"
+        try:
+            allowed = self._client.eval(
+                _REDIS_SLIDING_WINDOW_LUA,
+                1,
+                full_key,
+                now_ms,
+                window_ms,
+                self.max_requests,
+                member,
+            )
+            return bool(int(allowed))
+        except Exception as exc:
+            logger.warning("Redis rate limiter error (%s); fail_open=%s", type(exc).__name__, self.fail_open)
+            return self.fail_open
+
+
 def create_app(
     db_path: Path | str | None = None,
     scorecard_path: Path | str | None = None,
     rate_limit_max: int = 60,
     rate_limit_window_s: int = 60,
     max_sync_rows: int = MAX_SYNC_ROWS,
+    redis_url: str | None = None,
+    redis_client: Any | None = None,
 ) -> FastAPI:
     env = os.getenv("SILENTDRIFT_ENV", "development").lower()
     is_prod = env == "production"
@@ -152,11 +235,46 @@ def create_app(
     )
 
     store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
-    limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
-    preauth_limiter = SlidingWindowRateLimiter(
-        max_requests=max(rate_limit_max * 2, 120),
-        window_seconds=rate_limit_window_s,
-    )
+    resolved_redis_url = redis_url if redis_url is not None else os.getenv("SILENTDRIFT_REDIS_URL")
+    redis_fail_open = os.getenv("SILENTDRIFT_REDIS_FAIL_OPEN", "false").lower() in ("1", "true", "yes")
+    limiter: SlidingWindowRateLimiter | RedisSlidingWindowRateLimiter
+    preauth_limiter: SlidingWindowRateLimiter | RedisSlidingWindowRateLimiter
+    if redis_client is not None:
+        limiter = RedisSlidingWindowRateLimiter(
+            redis_client,
+            max_requests=rate_limit_max,
+            window_seconds=rate_limit_window_s,
+            key_prefix="silentdrift:rl:auth:",
+            fail_open=redis_fail_open,
+        )
+        preauth_limiter = RedisSlidingWindowRateLimiter(
+            redis_client,
+            max_requests=max(rate_limit_max * 2, 120),
+            window_seconds=rate_limit_window_s,
+            key_prefix="silentdrift:rl:preauth:",
+            fail_open=redis_fail_open,
+        )
+    elif resolved_redis_url:
+        limiter = RedisSlidingWindowRateLimiter.from_url(
+            resolved_redis_url,
+            max_requests=rate_limit_max,
+            window_seconds=rate_limit_window_s,
+            key_prefix="silentdrift:rl:auth:",
+            fail_open=redis_fail_open,
+        )
+        preauth_limiter = RedisSlidingWindowRateLimiter.from_url(
+            resolved_redis_url,
+            max_requests=max(rate_limit_max * 2, 120),
+            window_seconds=rate_limit_window_s,
+            key_prefix="silentdrift:rl:preauth:",
+            fail_open=redis_fail_open,
+        )
+    else:
+        limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
+        preauth_limiter = SlidingWindowRateLimiter(
+            max_requests=max(rate_limit_max * 2, 120),
+            window_seconds=rate_limit_window_s,
+        )
     metrics = SilentDriftMetrics()
     scorecard_file = Path(
         scorecard_path

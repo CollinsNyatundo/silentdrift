@@ -84,6 +84,7 @@ pip install "silentdrift[crypto]"        # DSSE v1.0 Ed25519 signing & local ver
 pip install "silentdrift[iceberg]"       # Apache Iceberg append-only snapshot diff gate
 pip install "silentdrift[delta]"         # Delta Lake pre-write & _delta_log commit diff gate
 pip install "silentdrift[server]"        # Hardened FastAPI sidecar (uvicorn + pydantic)
+pip install "silentdrift[redis]"         # Distributed atomic Lua Redis rate limiter for multi-worker sidecars
 pip install "silentdrift[benchmark]"     # 5-engine chaos benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite)
 pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artifact logging
 pip install "silentdrift[all]"           # All optional runtime extras

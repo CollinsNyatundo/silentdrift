@@ -524,6 +524,7 @@ def audit_parquet_files(
     column_mapping: ColumnMapping | None = None,
     storage_options: dict[str, Any] | None = None,
     deleted_positions_by_file: dict[str, set[int]] | None = None,
+    equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream committed Parquet files in byte-capped batches using additive counters + bounded reservoir."""
@@ -541,6 +542,7 @@ def audit_parquet_files(
         column_mapping=column_mapping,
         storage_options=storage_options,
         deleted_positions_by_file=deleted_positions_by_file,
+        equality_delete_filters=equality_delete_filters,
         extra_metadata=extra_metadata,
     )
 
@@ -567,6 +569,7 @@ def audit_files_streaming(
     encoding: str = "utf8",
     comment_prefix: str | None = None,
     deleted_positions_by_file: dict[str, set[int]] | None = None,
+    equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
@@ -645,6 +648,7 @@ def audit_files_streaming(
     # Exact additive streaming state
     total_rows = 0
     mor_deleted_rows_filtered = 0
+    mor_equality_deleted_rows_filtered = 0
     inline_affected = 0
     pk_null_or_empty = 0
     pk_date_like = 0
@@ -729,6 +733,26 @@ def audit_files_streaming(
                     batch_df = batch_df.filter(pl.Series(keep_mask))
                     mor_deleted_rows_filtered += len(batch_drop)
             file_row_offset += raw_len
+
+            if equality_delete_filters and len(batch_df) > 0:
+                for eq_cols, eq_df in equality_delete_filters:
+                    if not eq_cols or len(eq_df) == 0:
+                        continue
+                    if not all(c in batch_df.columns for c in eq_cols):
+                        continue
+                    before_eq = len(batch_df)
+                    cast_exprs = [
+                        pl.col(c).cast(batch_df.schema[c], strict=False)
+                        for c in eq_cols
+                    ]
+                    eq_cast = eq_df.select(cast_exprs)
+                    batch_df = batch_df.join(eq_cast, on=eq_cols, how="anti", nulls_equal=True)
+                    dropped_eq = before_eq - len(batch_df)
+                    if dropped_eq > 0:
+                        mor_equality_deleted_rows_filtered += dropped_eq
+                        mor_deleted_rows_filtered += dropped_eq
+                        if len(batch_df) == 0:
+                            break
 
             b_len = len(batch_df)
             if b_len == 0:
@@ -1249,12 +1273,20 @@ def audit_files_streaming(
 
     tainted = len(drift_hits) > 0
     taint_reasons = [f"{f.detector}: {f.summary}" for f in drift_hits]
-    if extra_metadata and int(extra_metadata.get("mor_equality_delete_files", 0)) > 0:
-        eq_cnt = int(extra_metadata["mor_equality_delete_files"])
-        tainted = True
-        taint_reasons.append(
-            f"iceberg_mor_equality_deletes: {eq_cnt} equality-delete file(s) present (not anti-joined)."
-        )
+    if extra_metadata:
+        eq_cnt = int(extra_metadata.get("mor_equality_delete_files", 0))
+        unresolved_eq = int(extra_metadata.get("mor_unresolved_equality_delete_files", 0))
+        eq_applied = bool(extra_metadata.get("mor_equality_deletes_applied", False))
+        if unresolved_eq > 0:
+            tainted = True
+            taint_reasons.append(
+                f"iceberg_mor_equality_deletes: {unresolved_eq} equality-delete file(s) could not be resolved against table schema."
+            )
+        elif eq_cnt > 0 and not eq_applied:
+            tainted = True
+            taint_reasons.append(
+                f"iceberg_mor_equality_deletes: {eq_cnt} equality-delete file(s) present (not anti-joined)."
+            )
 
     if (
         structural_hits >= 1
@@ -1348,6 +1380,7 @@ def audit_files_streaming(
         "skipped_delete_files": skipped_delete_files,
         "schema_hash": schema_hash,
         "mor_deleted_rows_filtered": mor_deleted_rows_filtered,
+        "mor_equality_deleted_rows_filtered": mor_equality_deleted_rows_filtered,
         "snapshot_properties": {
             "silentdrift.tainted": "true" if receipt.tainted else "false",
             "silentdrift.receipt_id": receipt.receipt_id,

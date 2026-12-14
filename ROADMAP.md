@@ -31,13 +31,17 @@
 - [x] Composite `action.yml` shell-quoting and `env:` injection hardening, `ci-gate` fail-closed default (`--fail-on-refusal` / `--no-fail-on-refusal`), SQLite connection/WAL leak fix, bounded `/v1/validate/json` + pre-auth rate limiting + JSON log escaping, and SSRF protection blocking `http://`/`https://` URIs by default.
 - [x] Scalar column projection (`columns=scalar_cols, use_threads=False`) + Arrow pool release + unused-reservoir bypass in `_streaming.py`, eager-vs-streaming parity (`ddmmyy_key_wipe` + `float32_quantization`), Delta `add.path` URL-decoding + DV CRC32/cardinality checks, and Iceberg MoR equality-delete tainting.
 
-## v2.0.0 – v2.0.1 — PolyForm Noncommercial + Commercial Dual-Licensing & GitHub Marketplace Action (Current Release)
+## v2.0.0 – v2.0.2 — PolyForm Noncommercial + Commercial Dual-Licensing & GitHub Marketplace Action (Completed)
 - [x] Dual-licensed starting at `v2.0.0`: `PolyForm-Noncommercial-1.0.0` (`LICENSE`) for non-commercial use + Paid Commercial License (`COMMERCIAL-LICENSE.md`) for for-profit/production use; prior `<= v1.2.0` releases remain MIT.
-- [x] GitHub Marketplace-ready composite Action (`action.yml` with `v2.0.x` inputs/outputs including `tainted`, `branding:`, `ci-gate` column overrides, live `uses: ./` CI smoke test, and `release.yml` PyPI OIDC Trusted Publishing + floating `v2` tag automation).
-- [x] Unified 5-engine `latest_scorecard.json` leaderboard pipeline, `v2.0.1` `sample_receipts.json`, and streaming Parquet/CSV ROC calibration (`scripts/run_public_roc.py`).
+- [x] Live GitHub Marketplace composite Action (`CollinsNyatundo/silentdrift@v2`, `action.yml` with `v2.0.x` inputs/outputs including `tainted`, `branding:`, `ci-gate` column overrides, live `uses: ./` CI smoke test, and `release.yml` PyPI OIDC Trusted Publishing locked to `v*` tags).
+- [x] Unified 5-engine `latest_scorecard.json` leaderboard pipeline, `v2.0.x` `sample_receipts.json`, streaming Parquet/CSV ROC calibration (`scripts/run_public_roc.py`), and live GitHub Pages console (`https://collinsnyatundo.github.io/silentdrift/`).
 
-## v2.1+ — Future Roadmap
+## v2.1.0 — Iceberg MoR Equality-Delete Filtering & Redis Multi-Worker Rate Limiter (Current Release)
+- [x] Bounded Iceberg v2/v3 MoR equality-delete row filtering (`_read_iceberg_equality_deletes` + streaming Polars anti-join with fail-safe tainting for unresolvable `equality_ids`).
+- [x] Atomic Lua Redis sliding-window rate limiter (`RedisSlidingWindowRateLimiter`, optional `silentdrift[redis]` extra, `SILENTDRIFT_REDIS_URL`, fail-closed by default).
+
+## v2.2+ — Future Roadmap
 - [ ] Standalone `silentdrift-web` (`wasm-pack --target web`) zero-upload CSV browser scanner on `https://collinsnyagaka.com`.
 - [ ] Optional `silentdrift[ml]` 3-fold `HistGradientBoostingClassifier` C2ST + bivariate Spearman/Cramér's V drift.
 - [ ] Sigstore/Rekor transparency log submission, KMS/HSM signing providers, and CRL/OCSP key revocation.
-- [ ] Apache Hudi / Lance diff gates and Iceberg equality-delete predicate row evaluation.
+- [ ] Apache Hudi / Lance diff gates.

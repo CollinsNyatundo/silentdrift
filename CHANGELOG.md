@@ -2,6 +2,18 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.1.0] - 2026-12-14
+### Lakehouse MoR & Multi-Worker Sidecar Hardening
+- **Iceberg MoR Equality-Delete Row Filtering (`iceberg_gate.py`, `_streaming.py`):**
+  - Added bounded `_read_iceberg_equality_deletes()` resolving Iceberg v2/v3 `equality_ids` via `table.schema().find_field(fid)` and applying streaming Polars anti-joins (`how="anti", nulls_equal=True`) per batch under `--max-memory-mb`.
+  - Surfaces `mor_equality_deleted_rows_filtered` and `mor_equality_deletes_applied` in `LakehouseGateResult.metadata`, while failing safe (`tainted=True`) when any equality-delete file has missing/unresolvable `equality_ids`.
+- **Redis Distributed Sliding-Window Rate Limiter (`api/app.py`, `silentdrift[redis]`):**
+  - Added `RedisSlidingWindowRateLimiter` using an atomic Lua sorted-set script (`ZREMRANGEBYSCORE`/`ZCARD`/`ZADD`/`PEXPIRE`) for multi-worker FastAPI sidecar deployments, wired via `SILENTDRIFT_REDIS_URL` and optional `SILENTDRIFT_REDIS_FAIL_OPEN` (defaults to fail-closed).
+  - Declared optional `silentdrift[redis]` extra (`redis>=5.0.0`) without adding any dependency to the pure-Python core wheel.
+- **GitHub Pages Console & Supply-Chain Hardening (`.github/workflows/pages.yml`):**
+  - Deployed the 5-engine Compliance & Leaderboard Web Console (`web/`) live to GitHub Pages (`https://collinsnyatundo.github.io/silentdrift/`).
+  - Locked the GitHub `pypi` OIDC deployment environment strictly to `v*` release tags.
+
 ## [2.0.2] - 2026-12-14
 ### GitHub Marketplace Metadata Fix
 - Shortened `action.yml` `description` to 115 characters (`< 125` char GitHub Marketplace limit) while retaining CSV/Parquet/cloud URI scope and PolyForm/Commercial license notice.

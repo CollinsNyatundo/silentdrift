@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "silentdrift"
-version = "2.0.2"
+version = "2.1.0"
 description = "Pre-ingestion Financial & ML Data-Integrity Firewall, DSSE/Ed25519 Attestations & Cross-Engine Silent-Corruption Chaos Benchmark"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"
@@ -61,8 +61,11 @@ benchmark = [
 cloud = [
     "fsspec>=2024.2.0",
 ]
+redis = [
+    "redis>=5.0.0",
+]
 all = [
-    "silentdrift[crypto,iceberg,delta,mlflow,server,benchmark,cloud]",
+    "silentdrift[crypto,iceberg,delta,mlflow,server,benchmark,cloud,redis]",
 ]
 dev = [
     "pytest>=8.0.0",
