@@ -10,13 +10,15 @@
 ## Tech Stack
 - **Pure-Python Core & CLI (`py3-none-any.whl`):** Python 3.11+, Polars (`>=1.0.0`), NumPy (`>=1.26.0`), `decimal.Decimal`, SQLite3 (WAL mode).
 - **Optional Lazy Extras (exit `78` when uninstalled):**
-  - `[crypto]`: `cryptography`, `rfc8785` (DSSE v1.0 Ed25519 signing & air-gapped verification).
-  - `[iceberg]` / `[delta]` / `[cloud]`: `pyiceberg`, `deltalake`, `pyarrow`, `pyroaring`, `fsspec` (`s3://`, `gs://`, `abfs://`).
-  - `[server]`: FastAPI, Pydantic v2 (`extra="forbid"`), Uvicorn.
+  - `[crypto]`: `cryptography`, `rfc8785` (DSSE v1.0 Ed25519 & SECP256R1 signing, X.509 CRL revocation & air-gapped verification).
+  - `[sigstore]` / `[kms]`: `sigstore>=4.0.0` (Rekor v2 in-toto `Statement/v1` bundles) and `boto3>=1.34.0` (`AwsKmsProvider`).
+  - `[iceberg]` / `[delta]` / `[hudi]` / `[lance]` / `[cloud]`: `pyiceberg`, `deltalake`, `hudi` (`hudi-rs`), `pylance`, `pyarrow`, `fsspec` (`s3://`, `gs://`, `abfs://`).
+  - `[ml]`: `scikit-learn>=1.5.0`, `scipy>=1.11.0` (3-fold `HistGradientBoostingClassifier` C2ST + Spearman/Cramér's V bivariate drift).
+  - `[server]` / `[redis]`: FastAPI, Pydantic v2 (`extra="forbid"`), Uvicorn, and `redis>=5.0.0` (atomic Lua distributed rate limiter).
   - `[mlflow]`: MLflow pre-training gate & DSSE artifact logging.
   - `[benchmark]`: DuckDB, Pandas, DataFusion (plus built-in Polars & SQLite3).
-- **Integrations:** GitHub Marketplace Composite Action (`action.yml`), MLflow pre-training gate, `dlt` resource validator, Airflow PythonOperator adapter.
-- **Web Dashboard:** Zero-build static HTML/CSS/JS console (`web/index.html`) reading `web/data/latest_scorecard.json` and `web/data/sample_receipts.json`.
+- **Integrations:** GitHub Marketplace Composite Action (`CollinsNyatundo/silentdrift@v2`), MLflow pre-training gate, `dlt` resource validator, Airflow PythonOperator adapter.
+- **Web Dashboard & Standalone WASM Scanner:** Zero-build static HTML/CSS/JS console (`web/index.html`, live at `https://collinsnyatundo.github.io/silentdrift/`) + standalone Rust/WASM zero-upload browser CSV scanner (`CollinsNyatundo/silentdrift-web`).
 
 ## Auth, Claims & Trust Boundaries
 ```
@@ -31,7 +33,7 @@
 
 ## Known Risks / Assumptions
 - **Compressed SQL Server `.bak` files:** `src/silentdrift/bak_extractor.py` supports both uncompressed and gzip/zlib-compressed MTF/MDF streams (since `v0.3.0`).
-- **In-memory rate limiter:** `SlidingWindowRateLimiter` in `src/silentdrift/api/app.py` is process-local; multi-worker deployments should back it with Redis.
+- **Rate limiting:** `SlidingWindowRateLimiter` is process-local by default; multi-worker deployments should configure `SILENTDRIFT_REDIS_URL` with `silentdrift[redis]` (`RedisSlidingWindowRateLimiter`, fail-closed by default).
 - **Regional single-ZIP merchants:** `_detect_zip_city_entropy_and_birthday_collisions` intentionally skips batches with `<3` cities to avoid false positives on local merchants.
 
 ## Related Documents

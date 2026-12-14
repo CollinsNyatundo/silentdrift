@@ -34,11 +34,15 @@
 | Lakehouse Incremental Gates (v0.6.0–v1.2.0) | Iceberg snapshot/branch MoR deletes + Delta `_delta_log` & Z85 Roaring64 DVs | Audits only incremental added files; respects position deletes & deletion vectors; taints equality deletes | `tests/test_v06_lakehouse_gates.py`, `tests/test_v110_hardening.py`, `tests/test_v120_audit_remediation.py` | Existing |
 | SemVer Freeze & Licensing Contract (v1.0.0–v2.0.1) | Public API `__all__`, CLI exit codes, `policy_hash()`, `BaselineBundle` v1.0, `PolyForm-Noncommercial-1.0.0` metadata | Fails CI on any accidental breaking contract or license drift | `tests/test_v10_contract_freeze.py` | Existing |
 | Bounded Streaming CLI & Hypothesis PBT (v1.0.1–v1.1.3) | Flat-memory CSV/Parquet streaming, macro float32 ULP Binomial test, GeoParquet nested safety, monthly panel guard | Zero unhandled crashes across randomized Hypothesis inputs; deterministic `receipt_sha256` | `tests/test_v101_streaming_cli.py`, `tests/test_v111_macro_float32.py`, `tests/test_v10_adversarial_and_pbt.py` | Existing |
-| Audit Remediation & `.bak` Extractor (v1.2.0) | DSSE anti-downgrade, traversal defense, SSRF HTTP block, scalar projection, MTF/MDF binary parser | 100% pass across 13-job Ubuntu/macOS/Windows CI matrix (`>=85%` branch coverage) | `tests/test_v120_audit_remediation.py`, `tests/test_bak_extractor.py` | Existing |
+| Audit Remediation & `.bak` Extractor (v1.2.0) | DSSE anti-downgrade, traversal defense, SSRF HTTP block, scalar projection, MTF/MDF binary parser | 100% pass across CI matrix (`>=85%` branch coverage) | `tests/test_v12_security_and_parity.py`, `tests/test_bak_extractor.py` | Existing |
+| Iceberg Equality Deletes & Redis Rate Limiter (v2.1.0–v2.1.1) | Strict `data_seq < delete_seq` + partition scoping; atomic Lua Redis sliding-window across workers | Preserves same-commit UPSERTs; live Docker `redis:7-alpine` verified `200` -> `429` -> window reset | `tests/test_v210_iceberg_eq_and_redis.py` | Existing |
+| Optional ML Forensics & Giant-Cell Guard (v2.2.0) | 3-fold C2ST + Spearman/Cramér's V; PII-scrubbed ML baseline hash; `OversizedQuotedCellError` | `AUC > 0.85` on 1D-matched broken correlation, `0%` FP on i.i.d.; ID/date/address scrubbed | `tests/test_v220_ml_drift_and_giant_cell.py` | Existing |
+| Enterprise Crypto: KMS, CRL & Sigstore (v2.3.0) | AWS KMS `ECDSA_SHA_256` `DIGEST` (>10 KB PAE) & `ED25519` 4 KB guard; X.509 CRL; Sigstore in-toto | Revoked cert returns `CERTIFICATE_REVOKED`; tampered Rekor/content rejected | `tests/test_v230_enterprise_crypto.py` | Existing |
+| Multi-Lakehouse Batch Stream: Hudi & Lance (v2.4.0) | Format-agnostic `audit_batch_stream()`; Lance fragment diff; Hudi incremental Arrow batches | Clean `v1` never re-scanned; corrupted `v2` triggers `TIER_3_HARD_REFUSAL` (`82` tests total) | `tests/test_v240_hudi_lance_gates.py` | Existing |
 
 ## Proposed Tests (External / Live)
 - **External Public Dataset ROC Harness** (`guarded live` — `scripts/run_public_roc.py` streaming CSV/Parquet datasets in `data/public_real/`).
 - **PostgreSQL `COPY` live chaos target** (`guarded live` — requires running Docker Postgres container).
 
 ## Gaps
-- **Distributed multi-worker rate limiting:** Current rate limiter is in-memory per process; multi-replica deployments need Redis-backed rate-limit integration tests.
+- **Live cloud KMS / Sigstore OIDC staging test:** Unit/contract tests validate `AwsKmsProvider` and `sign_receipt_sigstore()` deterministically offline; live cloud KMS ARN and Sigstore Fulcio OIDC tests require cloud IAM/OIDC credentials in staging.

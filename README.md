@@ -195,6 +195,8 @@ print(receipt.adjudication_tier, receipt.receipt_sha256)
 ---
 
 ## Engineering & Security Documentation
+- **Live 5-Engine Compliance Console:** [`https://collinsnyatundo.github.io/silentdrift/`](https://collinsnyatundo.github.io/silentdrift/)
+- **Zero-Upload Browser WASM CSV Scanner:** [`https://collinsnyatundo.github.io/silentdrift-web/`](https://collinsnyatundo.github.io/silentdrift-web/) ([repo](https://github.com/CollinsNyatundo/silentdrift-web))
 - **6 Core Specifications:** [01-PRD](docs/01-PRD.md) · [02-TRD](docs/02-TRD.md) · [03-App-Flow](docs/03-APP-FLOW.md) · [04-UI-UX-Brief](docs/04-UI-UX-DESIGN-BRIEF.md) · [05-Backend-Schema](docs/05-BACKEND-SCHEMA.md) · [06-Implementation-Plan](docs/06-IMPLEMENTATION-PLAN.md)
 - **Security Framework (75-Vulnerability Handbook Mapped):** [07-SECURITY-FRAMEWORK.md](docs/07-SECURITY-FRAMEWORK.md)
 - **Architecture Decision Records:** [ADR-001](docs/adr/ADR-001-zero-sql-binary-bak-extraction.md) · [ADR-002](docs/adr/ADR-002-three-tier-evidential-adjudication.md) · [ADR-003](docs/adr/ADR-003-multi-signal-joint-scoring-firewall.md) · [ADR-004](docs/adr/ADR-004-decimal-exact-monetary-reconciliation.md) · [ADR-005](docs/adr/ADR-005-hardened-fastapi-sidecar-security.md)
