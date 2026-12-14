@@ -2,6 +2,16 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.3.0] - 2026-12-14
+### Enterprise Supply-Chain Cryptography (Sigstore/Rekor v2, AWS KMS & X.509 CRL)
+- **Pluggable `SigningProvider` & AWS KMS (`signing_providers.py`, `silentdrift[kms]`):**
+  - Added `SigningProvider` protocol with `LocalEd25519Provider` and `AwsKmsProvider`.
+  - Defaults `AwsKmsProvider` to `ECDSA_SHA_256` (`MessageType='DIGEST'`, SHA-256 pre-hash) so arbitrary-size manifests never hit AWS KMS's 4,096-byte `RAW` limit, and extended `verify_attestation()` to verify `SECP256R1` ECDSA alongside Ed25519; optionally supports `ED25519_SHA_512` (`MessageType='RAW'`) strictly when `len(pae) <= 4096`.
+- **Sigstore / Rekor v2 Transparency Log (`attestation.py`, `silentdrift[sigstore]`):**
+  - Added `build_in_toto_statement()`, `sign_receipt_sigstore()`, and `verify_sigstore_bundle()` wrapping SilentDrift receipts in an in-toto `Statement/v1` (`payloadType: "application/vnd.in-toto+json"`) compatible with `sigstore>=4.0.0`'s `Signer.sign_dsse()` / `Verifier.verify_dsse()`.
+- **X.509 Certificate Revocation (`attestation.py`):**
+  - Added `VerificationStatus.CERTIFICATE_REVOKED` and fail-closed CRL checking (`crl_path=`, `cert_pem=`) in `verify_attestation()`.
+
 ## [2.2.0] - 2026-12-14
 ### Optional ML Statistical Forensics (`silentdrift[ml]`) & RFC 4180 Giant-Cell Diagnostics
 - **3-Fold `HistGradientBoostingClassifier` C2ST & Bivariate Correlation Drift (`ml_drift.py`, `silentdrift[ml]`):**

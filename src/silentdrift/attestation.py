@@ -17,6 +17,9 @@ from silentdrift.baseline import compute_schema_hash
 from silentdrift.firewall import FirewallPolicy, FirewallReceipt, _compute_receipt_hash
 
 DSSE_PAYLOAD_TYPE = "application/vnd.silentdrift.attestation+json;v=1"
+IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json"
+IN_TOTO_STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
+SILENTDRIFT_PREDICATE_TYPE = "https://silentdrift.dev/attestation/v1"
 
 _LEGACY_V04_HASHED_KEYS = frozenset(
     {
@@ -43,6 +46,7 @@ class VerificationStatus(str, Enum):
     VERIFIED = "VERIFIED"
     LEGACY_UNSIGNED_SHA256_VALID = "LEGACY_UNSIGNED_SHA256_VALID"
     SIGNATURE_INVALID = "SIGNATURE_INVALID"
+    CERTIFICATE_REVOKED = "CERTIFICATE_REVOKED"
     CONTENT_MISMATCH = "CONTENT_MISMATCH"
     SCHEMA_MISMATCH = "SCHEMA_MISMATCH"
     POLICY_MISMATCH = "POLICY_MISMATCH"
@@ -214,7 +218,8 @@ def _compute_keyid(public_key: Any, serialization: Any) -> str:
 def sign_receipt_dsse(
     receipt: FirewallReceipt,
     *,
-    private_key_pem: Path | str | bytes,
+    private_key_pem: Path | str | bytes | None = None,
+    signing_provider: Any | None = None,
     audited_paths: Sequence[Path | str],
     schema_hash: str,
     policy: FirewallPolicy | None = None,
@@ -226,7 +231,7 @@ def sign_receipt_dsse(
     storage_options: dict[str, Any] | None = None,
     precomputed_manifest: tuple[str, list[dict[str, Any]]] | None = None,
 ) -> DSSEAttestation:
-    """Emit a DSSE v1.0 Ed25519 attestation bound to committed file bytes and policy/schema hashes."""
+    """Emit a DSSE v1.0 attestation bound to committed file bytes and policy/schema hashes."""
     if receipt.input_hash_source != "content":
         raise ValueError(
             "Refusing to sign a metadata-only receipt (input_hash_source != 'content'). "
@@ -234,11 +239,16 @@ def sign_receipt_dsse(
         )
     if not audited_paths:
         raise ValueError("audited_paths must contain at least one committed file.")
+    if signing_provider is None and private_key_pem is None:
+        raise ValueError("Either private_key_pem or signing_provider must be provided.")
 
     rfc8785, serialization, (ed25519_priv_cls, _) = _require_crypto()
-    priv_key = serialization.load_pem_private_key(_load_pem_bytes(private_key_pem), password=None)
-    if not isinstance(priv_key, ed25519_priv_cls):
-        raise ValueError("Only Ed25519 private keys are supported for SilentDrift DSSE attestations.")
+    priv_key: Any = None
+    if signing_provider is None:
+        assert private_key_pem is not None
+        priv_key = serialization.load_pem_private_key(_load_pem_bytes(private_key_pem), password=None)
+        if not isinstance(priv_key, ed25519_priv_cls):
+            raise ValueError("Only Ed25519 private keys are supported for direct PEM signing; use a SigningProvider for KMS/ECDSA.")
 
     if precomputed_manifest is not None:
         manifest_sha256, audited_files = precomputed_manifest
@@ -267,8 +277,12 @@ def sign_receipt_dsse(
 
     payload_bytes: bytes = rfc8785.dumps(statement)
     pae = dsse_pae(DSSE_PAYLOAD_TYPE, payload_bytes)
-    sig_bytes = priv_key.sign(pae)
-    keyid = _compute_keyid(priv_key.public_key(), serialization)
+    if signing_provider is not None:
+        sig_bytes = signing_provider.sign(pae)
+        keyid = str(signing_provider.key_id)
+    else:
+        sig_bytes = priv_key.sign(pae)
+        keyid = _compute_keyid(priv_key.public_key(), serialization)
 
     return DSSEAttestation(
         payloadType=DSSE_PAYLOAD_TYPE,
@@ -366,6 +380,8 @@ def verify_attestation(
     public_key_pem: Path | str | bytes | None = None,
     expected_policy: FirewallPolicy | None = None,
     require_signed: bool = False,
+    crl_path: Path | str | None = None,
+    cert_pem: Path | str | bytes | None = None,
 ) -> VerificationResult:
     """Verify a DSSE v1.0 Ed25519 attestation (or legacy v0.4.0 receipt) locally against target bytes."""
     try:
@@ -396,19 +412,69 @@ def verify_attestation(
         )
 
     _, serialization, (_, ed25519_pub_cls) = _require_crypto()
-    try:
-        pub_key = serialization.load_pem_public_key(_load_pem_bytes(public_key_pem))
-    except Exception as exc:
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    pub_bytes = _load_pem_bytes(public_key_pem)
+    leaf_cert: Any = None
+    if cert_pem is not None:
+        try:
+            leaf_cert = x509.load_pem_x509_certificate(_load_pem_bytes(cert_pem))
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details=f"Failed to load X.509 certificate PEM: {exc}",
+            )
+    elif b"-----BEGIN CERTIFICATE-----" in pub_bytes:
+        try:
+            leaf_cert = x509.load_pem_x509_certificate(pub_bytes)
+            pub_key = leaf_cert.public_key()
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details=f"Failed to load X.509 certificate PEM: {exc}",
+            )
+
+    if leaf_cert is not None and crl_path is not None:
+        try:
+            crl_bytes = Path(crl_path).read_bytes()
+            crl = (
+                x509.load_pem_x509_crl(crl_bytes)
+                if b"-----BEGIN X509 CRL-----" in crl_bytes
+                else x509.load_der_x509_crl(crl_bytes)
+            )
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.CERTIFICATE_REVOKED,
+                keyid=None,
+                details=f"Failed to load CRL (fail-closed): {exc}",
+            )
+        if crl.get_revoked_certificate_by_serial_number(leaf_cert.serial_number) is not None:
+            return VerificationResult(
+                status=VerificationStatus.CERTIFICATE_REVOKED,
+                keyid=_compute_keyid(leaf_cert.public_key(), serialization),
+                details=f"Signing certificate serial {leaf_cert.serial_number} is revoked in CRL.",
+            )
+
+    if leaf_cert is not None and b"-----BEGIN CERTIFICATE-----" in pub_bytes:
+        pass
+    else:
+        try:
+            pub_key = serialization.load_pem_public_key(pub_bytes)
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details=f"Failed to load public key PEM: {exc}",
+            )
+    if not isinstance(pub_key, (ed25519_pub_cls, ec.EllipticCurvePublicKey)):
         return VerificationResult(
             status=VerificationStatus.SIGNATURE_INVALID,
             keyid=None,
-            details=f"Failed to load Ed25519 public key PEM: {exc}",
-        )
-    if not isinstance(pub_key, ed25519_pub_cls):
-        return VerificationResult(
-            status=VerificationStatus.SIGNATURE_INVALID,
-            keyid=None,
-            details="Provided public key is not an Ed25519 key.",
+            details="Provided public key must be an Ed25519 or ECDSA (P-256) key.",
         )
 
     payload_type = raw.get("payloadType")
@@ -444,7 +510,10 @@ def verify_attestation(
             continue
         try:
             sig_raw = base64.b64decode(str(sig_entry["sig"]), validate=True)
-            pub_key.verify(sig_raw, pae)
+            if isinstance(pub_key, ec.EllipticCurvePublicKey):
+                pub_key.verify(sig_raw, pae, ec.ECDSA(hashes.SHA256()))
+            else:
+                pub_key.verify(sig_raw, pae)
             sig_verified = True
             matched_keyid = expected_keyid
             break
@@ -584,5 +653,192 @@ def verify_attestation(
     return VerificationResult(
         status=VerificationStatus.VERIFIED,
         keyid=matched_keyid,
-        details=f"DSSE v1.0 Ed25519 signature, manifest ({len(resolved_files)} file(s)), and schema verified.",
+        details=f"DSSE v1.0 signature, manifest ({len(resolved_files)} file(s)), and schema verified.",
+    )
+
+
+def build_in_toto_statement(
+    receipt: FirewallReceipt,
+    *,
+    audited_files: list[dict[str, Any]],
+    manifest_sha256: str,
+    schema_hash: str,
+    policy: FirewallPolicy | None = None,
+    engine: str = "polars",
+    table_uri: str = "",
+    snapshot_id_or_version: str = "file",
+    baseline_sha256: str = "",
+) -> dict[str, Any]:
+    """Build an in-toto Statement/v1 JSON object for Sigstore/Rekor v2 DSSE signing."""
+    from silentdrift import __version__
+
+    active_policy = policy or FirewallPolicy()
+    subjects = [
+        {"name": str(entry["relative_path"]), "digest": {"sha256": str(entry["file_sha256"])}}
+        for entry in audited_files
+    ]
+    return {
+        "_type": IN_TOTO_STATEMENT_TYPE,
+        "subject": subjects,
+        "predicateType": SILENTDRIFT_PREDICATE_TYPE,
+        "predicate": {
+            "schema_version": "1.0",
+            "engine": engine,
+            "table_uri": table_uri or receipt.dataset_name,
+            "snapshot_id_or_version": str(snapshot_id_or_version),
+            "manifest_sha256": manifest_sha256,
+            "policy_hash": active_policy.policy_hash(),
+            "schema_hash": schema_hash,
+            "baseline_sha256": baseline_sha256,
+            "tool_version": __version__,
+            "receipt": receipt.to_dict(),
+        },
+    }
+
+
+def sign_receipt_sigstore(
+    receipt: FirewallReceipt,
+    *,
+    audited_paths: Sequence[Path | str],
+    schema_hash: str,
+    policy: FirewallPolicy | None = None,
+    signer: Any | None = None,
+    engine: str = "polars",
+    table_uri: str = "",
+    snapshot_id_or_version: str = "file",
+    baseline_sha256: str = "",
+    base_dir: Path | str | None = None,
+    storage_options: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Sign a SilentDrift in-toto Statement/v1 via Sigstore/Rekor v2 (`silentdrift[sigstore]`)."""
+    if receipt.input_hash_source != "content":
+        raise ValueError("Refusing to sign a metadata-only receipt via Sigstore.")
+    if not audited_paths:
+        raise ValueError("audited_paths must contain at least one committed file.")
+
+    manifest_sha256, audited_files = compute_file_manifest(
+        audited_paths,
+        base_dir=base_dir,
+        storage_options=storage_options,
+    )
+    stmt_dict = build_in_toto_statement(
+        receipt,
+        audited_files=audited_files,
+        manifest_sha256=manifest_sha256,
+        schema_hash=schema_hash,
+        policy=policy,
+        engine=engine,
+        table_uri=table_uri,
+        snapshot_id_or_version=snapshot_id_or_version,
+        baseline_sha256=baseline_sha256,
+    )
+
+    if signer is not None:
+        bundle = signer.sign_dsse(stmt_dict)
+        return json.loads(bundle.to_json()) if hasattr(bundle, "to_json") else dict(bundle)
+
+    import importlib
+
+    try:
+        sigstore_dsse: Any = importlib.import_module("sigstore.dsse")
+        sigstore_sign: Any = importlib.import_module("sigstore.sign")
+    except ImportError as exc:
+        raise ImportError(
+            "Missing optional dependency 'sigstore'. Install with: pip install \"silentdrift[sigstore]\""
+        ) from exc
+
+    stmt_obj = sigstore_dsse.Statement(json.dumps(stmt_dict, separators=(",", ":")).encode("utf-8"))
+    ctx = sigstore_sign.SigningContext.production()
+    with ctx.signer() as live_signer:
+        bundle = live_signer.sign_dsse(stmt_obj)
+    return json.loads(bundle.to_json())
+
+
+def verify_sigstore_bundle(
+    bundle_path: Path | str,
+    target_path: Path | str,
+    *,
+    verifier: Any | None = None,
+    verification_policy: Any | None = None,
+    expected_policy: FirewallPolicy | None = None,
+) -> VerificationResult:
+    """Verify a Sigstore DSSE bundle against Rekor v2 and local target file content."""
+    raw_text = Path(bundle_path).read_text(encoding="utf-8")
+    try:
+        if verifier is not None:
+            payload_type, payload_bytes = verifier.verify_dsse(raw_text, verification_policy)
+        else:
+            import importlib
+
+            try:
+                sigstore_models: Any = importlib.import_module("sigstore.models")
+                sigstore_verify: Any = importlib.import_module("sigstore.verify")
+            except ImportError as exc:
+                raise ImportError(
+                    "Missing optional dependency 'sigstore'. Install with: pip install \"silentdrift[sigstore]\""
+                ) from exc
+            bundle_obj = sigstore_models.Bundle.from_json(raw_text)
+            live_verifier = sigstore_verify.Verifier.production()
+            payload_type, payload_bytes = live_verifier.verify_dsse(bundle_obj, verification_policy)
+    except ImportError:
+        raise
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details=f"Sigstore/Rekor verification failed: {exc}",
+        )
+
+    if payload_type != IN_TOTO_PAYLOAD_TYPE:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Unexpected Sigstore DSSE payloadType '{payload_type}'.",
+        )
+
+    try:
+        stmt = json.loads(payload_bytes.decode("utf-8"))
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Invalid in-toto JSON payload: {exc}",
+        )
+    if stmt.get("_type") != IN_TOTO_STATEMENT_TYPE or stmt.get("predicateType") != SILENTDRIFT_PREDICATE_TYPE:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Sigstore bundle does not contain a SilentDrift in-toto Statement/v1.",
+        )
+
+    subjects = stmt.get("subject") or []
+    target = Path(target_path)
+    if target.is_file():
+        if len(subjects) != 1:
+            return VerificationResult(
+                status=VerificationStatus.CONTENT_MISMATCH,
+                keyid="sigstore",
+                details=f"Expected {len(subjects)} subject(s), got single file '{target}'.",
+            )
+        actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
+        expected_sha = str(subjects[0].get("digest", {}).get("sha256", ""))
+        if actual_sha != expected_sha:
+            return VerificationResult(
+                status=VerificationStatus.CONTENT_MISMATCH,
+                keyid="sigstore",
+                details=f"Target SHA-256 mismatch (expected {expected_sha}, got {actual_sha}).",
+            )
+
+    pred = stmt.get("predicate") or {}
+    if expected_policy is not None and expected_policy.policy_hash() != str(pred.get("policy_hash", "")):
+        return VerificationResult(
+            status=VerificationStatus.POLICY_MISMATCH,
+            keyid="sigstore",
+            details="Policy hash mismatch in Sigstore in-toto predicate.",
+        )
+
+    return VerificationResult(
+        status=VerificationStatus.VERIFIED,
+        keyid="sigstore",
+        details="Sigstore/Rekor v2 DSSE in-toto Statement/v1 and subject digest verified.",
     )

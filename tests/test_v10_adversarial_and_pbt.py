@@ -121,7 +121,7 @@ def test_dsse_full_7_state_adversarial_matrix(tmp_path: Path) -> None:
     assert r7_downgrade.status == VerificationStatus.SIGNATURE_INVALID
 
     observed = {r1.status, r2.status, r3.status, r4.status, r5.status, r6.status, r7.status}
-    assert observed == set(VerificationStatus)
+    assert observed == (set(VerificationStatus) - {VerificationStatus.CERTIFICATE_REVOKED})
     assert r7_strict.status == VerificationStatus.SIGNATURE_INVALID
 
 

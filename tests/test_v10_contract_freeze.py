@@ -72,6 +72,7 @@ def test_v10_schemas_and_enums_frozen() -> None:
         "VERIFIED",
         "LEGACY_UNSIGNED_SHA256_VALID",
         "SIGNATURE_INVALID",
+        "CERTIFICATE_REVOKED",
         "CONTENT_MISMATCH",
         "SCHEMA_MISMATCH",
         "POLICY_MISMATCH",
