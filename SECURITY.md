@@ -3,9 +3,9 @@
 ## Supported Versions
 | Version | Supported |
 | :---: | :---: |
-| `1.2.x` | Yes |
-| `1.1.x` | Security fixes only |
-| `< 1.1` | No |
+| `2.0.x` | Yes |
+| `1.2.x` | Security fixes only |
+| `< 1.2` | No |
 
 ## Reporting a Vulnerability
 Please report security vulnerabilities responsibly by emailing **cnyagakan@gmail.com** with `[SilentDrift Security]` in the subject line. Include reproduction steps, affected component, and expected vs. observed behavior. Do not open public GitHub issues for undisclosed vulnerabilities.

@@ -4,11 +4,11 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v1.2.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v2.0.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%201.2.0-38BDF8)](https://pypi.org/project/silentdrift/1.2.0/)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.0.0-38BDF8)](https://pypi.org/project/silentdrift/2.0.0/)
 [![Tests](https://img.shields.io/badge/pytest-65%2F65%20passing-10B981)](documentation/tests.md)
-[![License](https://img.shields.io/badge/license-MIT-94A3B8)](LICENSE)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](COMMERCIAL-LICENSE.md)
 
 ---
 
@@ -119,7 +119,7 @@ silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed255
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/1.2.0/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/2.0.0/)
 
 ### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
@@ -147,7 +147,7 @@ silentdrift recover-keys path/to/corrupted_keys.csv
 # Inspect or export the 8-signature Community Pathology Registry
 silentdrift registry
 
-# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v1.2.0`)
+# Run as a GitHub Actions PR gate (or use `uses: CollinsNyatundo/silentdrift@v2.0.0`)
 silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
 
@@ -178,5 +178,10 @@ print(receipt.adjudication_tier, receipt.receipt_sha256)
 - **Architecture Decision Records:** [ADR-001](docs/adr/ADR-001-zero-sql-binary-bak-extraction.md) · [ADR-002](docs/adr/ADR-002-three-tier-evidential-adjudication.md) · [ADR-003](docs/adr/ADR-003-multi-signal-joint-scoring-firewall.md) · [ADR-004](docs/adr/ADR-004-decimal-exact-monetary-reconciliation.md) · [ADR-005](docs/adr/ADR-005-hardened-fastapi-sidecar-security.md)
 - **Shipping Review Artifacts:** [architecture.md](documentation/architecture.md) · [flows.md](documentation/flows.md) · [permissions.md](documentation/permissions.md) · [variables.md](documentation/variables.md) · [tests.md](documentation/tests.md)
 
-## License & Author
-MIT License — Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).
+## License & Commercial Use
+SilentDrift `v2.0.0+` is **dual-licensed**:
+- **Noncommercial Use (Free):** Governed by the [PolyForm Noncommercial License 1.0.0](LICENSE) (personal study, academic research, charities, public research, and government institutions).
+- **Commercial / Production Business Use (Paid):** Requires a **Commercial License** — see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or email `cnyagakan@gmail.com` for commercial licensing and enterprise support.
+- Prior releases (`<= v1.2.0`) remain under the MIT License.
+
+Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).

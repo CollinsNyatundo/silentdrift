@@ -18,7 +18,7 @@ from silentdrift.lakehouse import LakehouseGateResult
 
 
 def test_v10_public_exports_and_version_frozen() -> None:
-    assert silentdrift.__version__.startswith("1.")
+    assert silentdrift.__version__.startswith("2.")
     required_exports = {
         "__version__",
         "TIER_1_DETERMINISTIC",

@@ -2,6 +2,13 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.0.0] - 2026-12-14
+### Licensing (Breaking Legal Change)
+- **Dual-Licensed (`PolyForm-Noncommercial-1.0.0` + Paid Commercial License):**
+  - Replaced `LICENSE` with the verbatim **PolyForm Noncommercial License 1.0.0** (free for personal, hobby, academic, non-profit, and government noncommercial use).
+  - Added [`COMMERCIAL-LICENSE.md`](COMMERCIAL-LICENSE.md) and [`NOTICE`](NOTICE): **any commercial, for-profit, internal business production, SaaS, or enterprise use requires a paid Commercial License** (contact `cnyagakan@gmail.com` / `https://collinsnyagaka.com`).
+  - Prior releases (`v0.1.0`–`v1.2.0`) remain governed by the MIT License. All technical APIs, CLI flags, DSSE v1.0 schemas, and `FirewallPolicy.policy_hash()` remain unchanged from `v1.2.0`.
+
 ## [1.2.0] - 2026-12-14
 ### Security & Cryptography
 - **DSSE v1.0 Anti-Downgrade & Directory Path-Traversal Hardening (`attestation.py`):**
