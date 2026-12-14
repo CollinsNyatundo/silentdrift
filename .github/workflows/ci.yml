@@ -42,9 +42,6 @@ jobs:
             python-version: "3.12"
           - os: windows-latest
             python-version: "3.13"
-          # Single pinned macos-15 slot (mitigates GitHub macos-latest ARM64 queue cancellations)
-          - os: macos-15
-            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,12 +69,6 @@ jobs:
         run: |
           python -m build
           python -c "import pathlib; assert list(pathlib.Path('dist').glob('*-py3-none-any.whl'))"
-      - name: Verify zero-extras pure wheel on macOS
-        if: matrix.os == 'macos-15'
-        run: |
-          python -m build
-          python -m venv clean_venv
-          python -c "import glob, subprocess; whl = glob.glob('dist/*-py3-none-any.whl')[0]; subprocess.check_call(['clean_venv/bin/python', '-m', 'pip', 'install', '--no-cache-dir', whl]); subprocess.check_call(['clean_venv/bin/silentdrift', '--version']); r = subprocess.run(['clean_venv/bin/silentdrift', 'serve']); assert r.returncode == 78, f'Expected exit 78, got {r.returncode}'"
 
   no-extras-pure-wheel:
     name: no-extras wheel (${{ matrix.os }})
