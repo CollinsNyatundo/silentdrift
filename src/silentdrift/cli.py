@@ -143,6 +143,18 @@ def _add_validation_flags(
         default=default_max_memory_mb,
         help="Stream input under this RAM ceiling in MB (auto-enabled at 256 MB for files >=64 MB)",
     )
+    parser.add_argument(
+        "--max-cell-bytes",
+        type=int,
+        default=None,
+        help="Maximum bytes allowed for a single multi-line quoted CSV record (default: min(2*budget, 64MB))",
+    )
+    parser.add_argument(
+        "--ml-baseline",
+        type=Path,
+        default=None,
+        help="Optional PII-scrubbed baseline_sample.parquet for silentdrift[ml] 3-fold C2ST & bivariate drift",
+    )
     parser.add_argument("--delimiter", type=str, default=",", help="CSV field delimiter (default: ',')")
     parser.add_argument(
         "--encoding",
@@ -219,6 +231,11 @@ def main(argv: list[str] | None = None) -> int:
     p_base_create.add_argument("--out", type=Path, required=True)
     p_base_create.add_argument("--bins", type=int, default=256)
     p_base_create.add_argument("--top-k", type=int, default=128)
+    p_base_create.add_argument(
+        "--include-ml-sample",
+        action="store_true",
+        help="Also emit a bounded PII-scrubbed baseline_sample.parquet and bind ml_sample_sha256 in baseline.json",
+    )
 
     p_ver = sub.add_parser("verify-attestation", help="Locally verify a DSSE v1.0 Ed25519 attestation or v0.4.0 receipt")
     p_ver.add_argument("attestation_path", type=Path)
@@ -293,23 +310,31 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.cmd == "baseline" and args.baseline_cmd == "create":
+        from dataclasses import replace
+
+        from silentdrift.baseline import create_ml_baseline_sample
+
         df = _load_dataset_frame(args.dataset_path)
         bundle = BaselineBundle.from_dataframe(df, bins=args.bins, top_k=args.top_k)
+        ml_sample_path: Path | None = None
+        if args.include_ml_sample:
+            sample_out = args.out.with_name(f"{args.out.stem}_sample.parquet")
+            ml_sample_path, sample_sha = create_ml_baseline_sample(df, sample_out)
+            bundle = replace(bundle, ml_sample_sha256=sample_sha)
         bundle.to_json(args.out)
-        print(
-            json.dumps(
-                {
-                    "out": str(args.out),
-                    "schema_version": bundle.schema_version,
-                    "schema_hash": bundle.schema_hash,
-                    "baseline_sha256": bundle.sha256(),
-                    "row_count": bundle.row_count,
-                    "numeric_columns": len(bundle.numeric_columns),
-                    "categorical_columns": len(bundle.categorical_columns),
-                },
-                indent=2,
-            )
-        )
+        out_info: dict[str, Any] = {
+            "out": str(args.out),
+            "schema_version": bundle.schema_version,
+            "schema_hash": bundle.schema_hash,
+            "baseline_sha256": bundle.sha256(),
+            "row_count": bundle.row_count,
+            "numeric_columns": len(bundle.numeric_columns),
+            "categorical_columns": len(bundle.categorical_columns),
+        }
+        if ml_sample_path is not None:
+            out_info["ml_sample_path"] = str(ml_sample_path)
+            out_info["ml_sample_sha256"] = bundle.ml_sample_sha256
+        print(json.dumps(out_info, indent=2))
         return EXIT_OK
 
     if args.cmd == "verify-attestation":
@@ -477,6 +502,7 @@ def main(argv: list[str] | None = None) -> int:
                     delimiter=args.delimiter,
                     encoding=args.encoding,
                     comment_prefix=args.comment_prefix,
+                    max_cell_bytes=args.max_cell_bytes,
                 )
             except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
                 print(f"Validation/streaming error: {exc}", file=sys.stderr)
@@ -515,6 +541,27 @@ def main(argv: list[str] | None = None) -> int:
                 resolved = resolve_columns(df, mapping)
                 custom_findings = reg.evaluate_custom_rules(df, resolved)
                 out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
+            if args.ml_baseline is not None:
+                if _require_extra("sklearn", "ml") is None or _require_extra("scipy", "ml") is None:
+                    return EXIT_CONFIG_MISSING_EXTRA
+                import hashlib
+
+                from silentdrift.ml_drift import evaluate_ml_drift
+
+                ml_bytes = args.ml_baseline.read_bytes()
+                if baseline is not None and baseline.ml_sample_sha256:
+                    actual_sha = hashlib.sha256(ml_bytes).hexdigest()
+                    if actual_sha != baseline.ml_sample_sha256:
+                        print("Configuration error: --ml-baseline SHA-256 mismatch with baseline.json.", file=sys.stderr)
+                        return EXIT_RUNTIME_ERROR
+                ml_base_df = pl.read_parquet(args.ml_baseline)
+                ml_findings = evaluate_ml_drift(ml_base_df, df, column_mapping=mapping)
+                out_dict["ml_findings"] = [f.__dict__ for f in ml_findings]
+                if any(f.triggered for f in ml_findings):
+                    out_dict["tainted"] = True
+                    out_dict.setdefault("taint_reasons", []).extend(
+                        f"{f.detector}: {f.summary}" for f in ml_findings if f.triggered
+                    )
 
         sign_key = args.sign_key
         if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):

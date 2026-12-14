@@ -75,6 +75,7 @@ class BaselineBundle:
     top_k: int
     numeric_columns: dict[str, NumericColumnProfile]
     categorical_columns: dict[str, CategoricalColumnProfile]
+    ml_sample_sha256: str | None = None
 
     @classmethod
     def from_dataframe(
@@ -161,7 +162,10 @@ class BaselineBundle:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        d = asdict(self)
+        if d.get("ml_sample_sha256") is None:
+            d.pop("ml_sample_sha256", None)
+        return d
 
     def sha256(self) -> str:
         canonical = json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -193,4 +197,37 @@ class BaselineBundle:
             top_k=int(raw.get("top_k", 128)),
             numeric_columns=numeric,
             categorical_columns=categorical,
+            ml_sample_sha256=str(raw["ml_sample_sha256"]) if raw.get("ml_sample_sha256") else None,
         )
+
+
+def create_ml_baseline_sample(
+    df: pl.DataFrame,
+    out_parquet: Path | str,
+    *,
+    max_rows: int = 10_000,
+    seed: int = 42,
+) -> tuple[Path, str]:
+    """Write a bounded, PII-scrubbed Parquet sample for silentdrift[ml] C2ST & bivariate drift."""
+    from silentdrift.firewall import is_nested_or_binary_dtype, resolve_columns
+
+    resolved = resolve_columns(df)
+    drop_cols = {
+        c
+        for c in (resolved.id_col, resolved.date_col, resolved.address_col)
+        if c is not None
+    }
+    keep_cols = [
+        c
+        for c in df.columns
+        if c not in drop_cols and not is_nested_or_binary_dtype(df.schema[c])
+    ]
+    scrubbed = df.select(keep_cols) if keep_cols else df.head(0)
+    if len(scrubbed) > max_rows:
+        scrubbed = scrubbed.sample(n=max_rows, seed=seed, shuffle=True)
+
+    out_path = Path(out_parquet)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    scrubbed.write_parquet(out_path)
+    sha = hashlib.sha256(out_path.read_bytes()).hexdigest()
+    return out_path, sha

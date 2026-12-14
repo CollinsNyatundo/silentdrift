@@ -73,6 +73,10 @@ class MemoryBudgetExceededError(RuntimeError):
     """Raised when a Parquet file's estimated single-row footprint exceeds the configured memory budget."""
 
 
+class OversizedQuotedCellError(MemoryBudgetExceededError):
+    """Raised when a single RFC 4180 multi-line quoted CSV record exceeds --max-cell-bytes."""
+
+
 @dataclass(frozen=True)
 class LakehouseGateResult:
     receipt: FirewallReceipt
@@ -278,9 +282,15 @@ def _iter_csv_byte_chunks(
     encoding: str = "utf8",
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
+    max_cell_bytes: int | None = None,
 ) -> Iterator[pl.DataFrame]:
     """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead and fail-fast quote guards."""
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
+    cell_limit = (
+        int(max_cell_bytes)
+        if max_cell_bytes is not None
+        else min(budget_bytes * 2, 64 * 1024 * 1024)
+    )
     chunk_target = max(512 * 1024, min(4 * 1024 * 1024, budget_bytes))
     enc_norm = encoding.lower().replace("_", "-")
     comment_bytes = comment_prefix.encode(encoding, errors="replace") if comment_prefix else None
@@ -376,16 +386,18 @@ def _iter_csv_byte_chunks(
                 complete_prefix = buf[: last_nl + 1] if last_nl != -1 else buf
                 odd_quotes = complete_prefix.count(b'"') % 2 == 1
                 nl_count = complete_prefix.count(b"\n")
-                if odd_quotes and (
-                    len(buf) > budget_bytes * 2
-                    or (nl_count >= UNCLOSED_QUOTE_LINE_LIMIT and len(buf) >= chunk_target)
-                ):
+                if odd_quotes and nl_count >= UNCLOSED_QUOTE_LINE_LIMIT and len(buf) >= chunk_target:
                     raise ValueError(
                         f"Malformed CSV: unclosed quote spanning {len(buf):,d} bytes across {nl_count:,d} lines."
                     )
-                if len(buf) > budget_bytes * 2:
+                if len(buf) > cell_limit:
+                    if odd_quotes and nl_count > 1:
+                        raise OversizedQuotedCellError(
+                            f"CSV multi-line quoted record ({len(buf):,d} bytes across {nl_count:,d} lines) "
+                            f"exceeds max_cell_bytes ({cell_limit:,d} bytes). Pass a higher --max-cell-bytes if valid."
+                        )
                     raise MemoryBudgetExceededError(
-                        f"CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                        f"CSV record exceeds safe streaming chunk budget ({cell_limit:,d} bytes)."
                     )
                 continue
 
@@ -411,6 +423,7 @@ def _iter_file_batches(
     encoding: str = "utf8",
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
+    max_cell_bytes: int | None = None,
 ) -> tuple[pl.DataFrame | None, Iterator[pl.DataFrame]]:
     """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV (local or cloud URI)."""
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
@@ -473,6 +486,7 @@ def _iter_file_batches(
         encoding=encoding,
         comment_prefix=comment_prefix,
         storage_options=storage_options,
+        max_cell_bytes=max_cell_bytes,
     )
     first_chunk = next(chunk_iter, None)
     if first_chunk is None:
@@ -591,6 +605,7 @@ def audit_files_streaming(
     delimiter: str = ",",
     encoding: str = "utf8",
     comment_prefix: str | None = None,
+    max_cell_bytes: int | None = None,
     deleted_positions_by_file: dict[str, set[int]] | None = None,
     equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
     equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
@@ -726,6 +741,7 @@ def audit_files_streaming(
             encoding=encoding,
             comment_prefix=comment_prefix,
             storage_options=storage_options,
+            max_cell_bytes=max_cell_bytes,
         )
         if schema_sample is not None and not schema_hash:
             schema_hash = compute_schema_hash(schema_sample)

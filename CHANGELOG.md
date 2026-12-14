@@ -2,6 +2,16 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.2.0] - 2026-12-14
+### Optional ML Statistical Forensics (`silentdrift[ml]`) & RFC 4180 Giant-Cell Diagnostics
+- **3-Fold `HistGradientBoostingClassifier` C2ST & Bivariate Correlation Drift (`ml_drift.py`, `silentdrift[ml]`):**
+  - Added optional `ml` extra (`scikit-learn>=1.5.0`, `scipy>=1.11.0`) with zero additions to the pure-Python core wheel (`EX_CONFIG` exit `78` when missing).
+  - Detects broken joint distributions (1D-matched synthetic/CTGAN corruption where 1D Wasserstein is `0.0`) via 3-fold stratified `HistGradientBoostingClassifier` (auto-excluding ID/timestamp/address columns, capping categoricals to `<= 254` + `__OTHER__` for `max_bins=255`, attributing top drivers via `permutation_importance(n_repeats=3, max_samples=2000)`), plus pairwise Spearman & Bergsma bias-corrected Cramér's V drift.
+- **PII-Scrubbed ML Baseline Sample (`baseline.py`, `cli.py`):**
+  - Added `silentdrift baseline create --include-ml-sample` emitting a bounded (`K=10,000`), PII-scrubbed `baseline_sample.parquet` whose SHA-256 is bound as `ml_sample_sha256` inside `baseline.json` and verified by `--ml-baseline`.
+- **RFC 4180 Giant Quoted-Cell Diagnostics (`_streaming.py`, `cli.py`):**
+  - Added `OversizedQuotedCellError(MemoryBudgetExceededError)` and `--max-cell-bytes` cleanly distinguishing valid oversized multi-line quoted text records from mid-file unclosed-quote syntax errors.
+
 ## [2.1.1] - 2026-12-14
 ### Apache Iceberg Spec Compliance & Live Redis Verification
 - **Iceberg MoR Equality-Delete Sequence & Partition Scoping (`iceberg_gate.py`, `_streaming.py`):**
