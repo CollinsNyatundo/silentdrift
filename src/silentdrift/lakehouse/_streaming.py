@@ -10,7 +10,7 @@ import time
 import uuid
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator, Sequence
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence
 
 if TYPE_CHECKING:
     from silentdrift.registry import PathologyRegistry
@@ -509,6 +509,27 @@ def _lookup_deleted_positions(
     return None
 
 
+def _lookup_equality_filters(
+    file_path: Path | str,
+    filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None,
+) -> list[tuple[list[str], pl.DataFrame]]:
+    """Resolve per-file equality-delete filters using normalized URI/path keys."""
+    if not filters_by_file:
+        return []
+    candidates = [str(file_path), normalize_object_uri(str(file_path))]
+    if not is_remote_uri(str(file_path)):
+        try:
+            candidates.append(str(Path(file_path).resolve()))
+            candidates.append(Path(file_path).resolve().as_posix())
+        except OSError:
+            pass
+    for key in candidates:
+        found = filters_by_file.get(key)
+        if found:
+            return list(found)
+    return []
+
+
 def audit_parquet_files(
     file_paths: Sequence[Path | str],
     *,
@@ -525,6 +546,7 @@ def audit_parquet_files(
     storage_options: dict[str, Any] | None = None,
     deleted_positions_by_file: dict[str, set[int]] | None = None,
     equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
+    equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream committed Parquet files in byte-capped batches using additive counters + bounded reservoir."""
@@ -543,6 +565,7 @@ def audit_parquet_files(
         storage_options=storage_options,
         deleted_positions_by_file=deleted_positions_by_file,
         equality_delete_filters=equality_delete_filters,
+        equality_delete_filters_by_file=equality_delete_filters_by_file,
         extra_metadata=extra_metadata,
     )
 
@@ -570,6 +593,7 @@ def audit_files_streaming(
     comment_prefix: str | None = None,
     deleted_positions_by_file: dict[str, set[int]] | None = None,
     equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
+    equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
@@ -709,6 +733,10 @@ def audit_files_streaming(
                 resolved_cols = resolve_columns(schema_sample, column_mapping)
 
         deleted_sorted = _lookup_deleted_positions(file_path, deleted_positions_by_file)
+        file_eq_filters: list[tuple[list[str], pl.DataFrame]] = []
+        if equality_delete_filters:
+            file_eq_filters.extend(equality_delete_filters)
+        file_eq_filters.extend(_lookup_equality_filters(file_path, equality_delete_filters_by_file))
         del_ptr = 0
         file_row_offset = 0
 
@@ -734,8 +762,8 @@ def audit_files_streaming(
                     mor_deleted_rows_filtered += len(batch_drop)
             file_row_offset += raw_len
 
-            if equality_delete_filters and len(batch_df) > 0:
-                for eq_cols, eq_df in equality_delete_filters:
+            if file_eq_filters and len(batch_df) > 0:
+                for eq_cols, eq_df in file_eq_filters:
                     if not eq_cols or len(eq_df) == 0:
                         continue
                     if not all(c in batch_df.columns for c in eq_cols):

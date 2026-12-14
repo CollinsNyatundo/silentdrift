@@ -2,6 +2,13 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.1.1] - 2026-12-14
+### Apache Iceberg Spec Compliance & Live Redis Verification
+- **Iceberg MoR Equality-Delete Sequence & Partition Scoping (`iceberg_gate.py`, `_streaming.py`):**
+  - Enforced the official Apache Iceberg Table Spec scan-planning rules: equality deletes now apply strictly when `data_file.data_sequence_number < delete_file.data_sequence_number` AND (`data_file.partition == delete_file.partition` or global unpartitioned delete), preventing accidental deletion of freshly upserted rows in the same snapshot.
+  - Enforced `data_seq <= delete_seq` and partition equality on position deletes.
+- **Live Docker `redis:7-alpine` Verification:** Added guarded multi-worker live Redis integration test (`test_live_redis_container_sliding_window`) proving atomic Lua sliding-window enforcement and window expiry across real Redis.
+
 ## [2.1.0] - 2026-12-14
 ### Lakehouse MoR & Multi-Worker Sidecar Hardening
 - **Iceberg MoR Equality-Delete Row Filtering (`iceberg_gate.py`, `_streaming.py`):**
