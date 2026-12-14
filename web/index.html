@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SilentDrift v0.4.0 — Cross-Engine Silent-Corruption Leaderboard & Forensic Console</title>
+  <title>SilentDrift v1.2.0 — Cross-Engine Silent-Corruption Leaderboard & Forensic Console</title>
   <style>
     :root {
       --bg: #0A0D12; --surface: #11161F; --border: #1E2736;
@@ -50,7 +50,7 @@
         <h1>SilentDrift — Data-Forensics &amp; Silent-Corruption Console</h1>
         <p class="subtitle">Pre-ingestion financial &amp; ML data-integrity firewall · Cross-engine chaos leaderboard · Zero-SQL binary forensics</p>
       </div>
-      <span class="badge" id="status-badge">v0.4.0 · Standalone Static Mode</span>
+      <span class="badge" id="status-badge">v1.2.0 · Standalone Static Mode</span>
     </header>
 
     <section class="kpis" id="kpi-strip"></section>
@@ -62,7 +62,7 @@
     </nav>
 
     <section id="tab-matrix" class="tab-panel active">
-      <h2>DuckDB vs. Polars vs. Pandas (185,950-Row Empirical Chaos Suite)</h2>
+      <h2>Cross-Engine Silent-Corruption Chaos Matrix (185,950-Row Empirical Suite)</h2>
       <div style="overflow-x:auto;">
         <table>
           <thead id="matrix-head">
@@ -95,7 +95,7 @@
     </section>
 
     <footer>
-      <span>SilentDrift v0.4.0 · MIT License · pip install silentdrift</span>
+      <span>SilentDrift v1.2.0 · MIT License · pip install silentdrift</span>
       <span>Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a> · <a href="https://github.com/CollinsNyatundo/silentdrift" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://pypi.org/project/silentdrift/" target="_blank" rel="noopener noreferrer">PyPI</a></span>
     </footer>
   </div>
@@ -129,8 +129,6 @@
 
     async function render() {
       const loadScorecard = async () => {
-        const res = await fetch("./data/leaderboard_latest.json");
-        if (res.ok) return res.json();
         return fetch("./data/latest_scorecard.json").then(r => r.json());
       };
       const [sc, bak, receipts] = await Promise.all([

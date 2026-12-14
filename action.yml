@@ -39,16 +39,23 @@ runs:
         python-version: "3.11"
     - name: Install SilentDrift
       shell: bash
-      run: pip install --quiet silentdrift>=0.4.0
+      run: pip install --quiet "silentdrift>=1.2.0"
     - name: Run SilentDrift CI Gate
       id: gate
       shell: bash
+      env:
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_DATASET_NAME: ${{ inputs.dataset-name }}
+        INPUT_FAIL_ON_REFUSAL: ${{ inputs.fail-on-refusal }}
+        INPUT_REGISTRY: ${{ inputs.registry }}
       run: |
-        ARGS=("ci-gate" "${{ inputs.path }}" "--name" "${{ inputs.dataset-name }}")
-        if [ "${{ inputs.fail-on-refusal }}" = "true" ]; then
+        ARGS=("ci-gate" "$INPUT_PATH" "--name" "$INPUT_DATASET_NAME")
+        if [ "$INPUT_FAIL_ON_REFUSAL" = "true" ]; then
           ARGS+=("--fail-on-refusal")
+        else
+          ARGS+=("--no-fail-on-refusal")
         fi
-        if [ -n "${{ inputs.registry }}" ]; then
-          ARGS+=("--registry" "${{ inputs.registry }}")
+        if [ -n "$INPUT_REGISTRY" ]; then
+          ARGS+=("--registry" "$INPUT_REGISTRY")
         fi
         silentdrift "${ARGS[@]}"

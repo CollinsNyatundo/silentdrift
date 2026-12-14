@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 import struct
 import zlib
 from collections import Counter, defaultdict
@@ -143,10 +144,11 @@ def decompress_mtf_stream(raw: bytes) -> tuple[bytes, str]:
                 break
             try:
                 decomp = zlib.decompressobj()
-                chunk = decomp.decompress(raw[pos : pos + 131072])
+                chunk = decomp.decompress(raw[pos:])
                 if len(chunk) >= 8192:
                     out.extend(chunk)
-                    idx = pos + len(raw[pos : pos + 131072]) - len(decomp.unused_data)
+                    consumed = len(raw) - pos - len(decomp.unused_data)
+                    idx = pos + max(consumed, 2)
                     continue
             except zlib.error:
                 pass
@@ -213,7 +215,7 @@ def extract_sale_2019_bak(
 
     for tname, obj_id, id_type in TABLES_SALE_2019:
         for _, pg in sorted(pages_by_obj[obj_id]):
-            slot_cnt = struct.unpack_from("<H", pg, 22)[0]
+            slot_cnt = min(struct.unpack_from("<H", pg, 22)[0], 4048)
             for s in range(slot_cnt):
                 rec_off = struct.unpack_from("<H", pg, 8192 - 2 * (s + 1))[0]
                 if not (96 <= rec_off < 8192):
@@ -253,7 +255,14 @@ def extract_sale_2019_bak(
                     dt_pair = (None, None) if nulls[4] else _decode_datetime2_7(fix[12:20])
 
                 raw_dt, true_dt = dt_pair
-                if qty is None or price_raw is None or prod is None or addr is None or true_dt is None:
+                if (
+                    qty is None
+                    or price_raw is None
+                    or not math.isfinite(price_raw)
+                    or prod is None
+                    or addr is None
+                    or true_dt is None
+                ):
                     continue
 
                 if raw_dt is not None and raw_dt.day in (19, 20) and raw_dt.year != true_dt.year:

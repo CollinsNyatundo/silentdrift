@@ -65,7 +65,9 @@ def invert_ddmmyy_date(val: str | datetime.date | None) -> int | None:
 
 def is_valid_ddmmyy_int(order_id: int) -> bool:
     """Return True iff the 6-digit integer would parse as a valid DDMMYY SQL date."""
-    s = f"{order_id:06d}"[-6:]
+    if order_id < 0 or order_id > 999_999:
+        return False
+    s = f"{order_id:06d}"
     dd, mm, yy = int(s[0:2]), int(s[2:4]), int(s[4:6])
     year = 2000 + yy if yy <= 49 else 1900 + yy
     try:
@@ -155,10 +157,16 @@ def recover_primary_keys(
                     adjudications[j] = AdjudicatedKey(
                         j, raw_vals[j], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg
                     )
-                # Also flag boundary anchors if inverted
+                # Also flag boundary anchors and invalidate preceding interval relying on inverted anchor L
                 if delta_id < 0:
                     adjudications[L] = AdjudicatedKey(L, raw_vals[L], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg)
                     adjudications[R] = AdjudicatedKey(R, raw_vals[R], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg)
+                    if k > 0:
+                        prev_L = sorted_anchor_idxs[k - 1]
+                        for j in range(prev_L + 1, L):
+                            adjudications[j] = AdjudicatedKey(
+                                j, raw_vals[j], None, TIER_3_HARD_REFUSAL, 0.0, slack, f"invalidated_right_anchor:{conflict_msg}"
+                            )
                 continue
 
             if slack == 0:

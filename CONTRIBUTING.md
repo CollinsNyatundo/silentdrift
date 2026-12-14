@@ -7,7 +7,7 @@ We welcome contributions that strengthen silent-corruption detection, add new qu
 git clone https://github.com/CollinsNyatundo/silentdrift.git
 cd silentdrift
 uv venv .venv
-uv pip install -e ".[dev,mlflow]"
+uv pip install -e ".[all,dev]"
 pytest -v
 ```
 

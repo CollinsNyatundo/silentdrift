@@ -30,7 +30,6 @@ from silentdrift.firewall import (
     FirewallReceipt,
     _chisquare_df6_pvalue,
     _compute_receipt_hash,
-    _detect_ddmmyy_key_wipe,
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
     build_float32_finding,
@@ -40,7 +39,25 @@ from silentdrift.firewall import (
     is_nested_or_binary_dtype,
     resolve_columns,
 )
-from silentdrift.lakehouse._uris import is_remote_uri, normalize_target, open_binary_stream, open_pyarrow_parquet
+from silentdrift.lakehouse._uris import (
+    is_remote_uri,
+    normalize_object_uri,
+    normalize_target,
+    open_binary_stream,
+    open_pyarrow_parquet,
+)
+
+
+def _arrow_is_nested_or_binary(arrow_type: Any) -> bool:
+    """Return True for Arrow List/LargeList/FixedSizeList/Struct/Map/Binary/LargeBinary/FixedSizeBinary."""
+    import pyarrow.types as pat
+
+    return bool(
+        pat.is_nested(arrow_type)
+        or pat.is_binary(arrow_type)
+        or pat.is_large_binary(arrow_type)
+        or pat.is_fixed_size_binary(arrow_type)
+    )
 
 MAX_TRACKED_YEARS = 256
 MAX_GEO_KEYS = 16_384
@@ -413,25 +430,41 @@ def _iter_file_batches(
                     cache=False,
                 )
                 sample_df = lf_pq.head(1000).collect()
-            except Exception:
+            except Exception as exc:
                 if not is_remote_uri(file_path):
                     raise
-                with open_binary_stream(file_path, storage_options=storage_options) as fh:
-                    lf_pq = pl.read_parquet(fh).lazy()
-                sample_df = lf_pq.head(1000).collect()
+                raise ImportError(
+                    f"Remote Parquet streaming for '{file_path}' failed without PyArrow: {exc}. "
+                    'Install pyarrow (e.g. pip install "silentdrift[iceberg]") to stream remote Parquet safely.'
+                ) from exc
             batch_size = _derive_batch_size_from_sample(sample_df, max_memory_mb=max_memory_mb)
             return sample_df, _iter_lazy_batches(lf_pq, batch_size, budget_bytes=budget_bytes)
 
+        import pyarrow as pa
+
         pf = open_pyarrow_parquet(file_path, storage_options=storage_options)
         batch_size = _derive_batch_size(pf, max_memory_mb=max_memory_mb)
+        arrow_schema = pf.schema_arrow
+        full_empty_df = pl.from_arrow(arrow_schema.empty_table())
+        schema_sample_df = full_empty_df if isinstance(full_empty_df, pl.DataFrame) else None
+        scalar_cols = [f.name for f in arrow_schema if not _arrow_is_nested_or_binary(f.type)]
+        proj_cols = scalar_cols if scalar_cols and len(scalar_cols) < len(arrow_schema) else None
 
         def _pyarrow_iter() -> Iterator[pl.DataFrame]:
-            for rb in pf.iter_batches(batch_size=batch_size):
-                batch_df = pl.from_arrow(rb)
-                if isinstance(batch_df, pl.DataFrame) and len(batch_df) > 0:
-                    yield batch_df
+            try:
+                for rb in pf.iter_batches(batch_size=batch_size, columns=proj_cols, use_threads=False):
+                    batch_df = pl.from_arrow(rb)
+                    del rb
+                    if isinstance(batch_df, pl.DataFrame) and len(batch_df) > 0:
+                        yield batch_df
+                    del batch_df
+            finally:
+                close_fn = getattr(pf, "close", None)
+                if callable(close_fn):
+                    close_fn()
+                pa.default_memory_pool().release_unused()
 
-        return None, _pyarrow_iter()
+        return schema_sample_df, _pyarrow_iter()
 
     chunk_iter = _iter_csv_byte_chunks(
         file_path,
@@ -462,7 +495,7 @@ def _lookup_deleted_positions(
     if not deleted_positions_by_file:
         return None
     raw_key = str(file_path)
-    candidates = [raw_key]
+    candidates = [raw_key, normalize_object_uri(raw_key)]
     if not is_remote_uri(file_path):
         try:
             candidates.append(str(Path(file_path).resolve()))
@@ -613,7 +646,8 @@ def audit_files_streaming(
     total_rows = 0
     mor_deleted_rows_filtered = 0
     inline_affected = 0
-    pk_corrupt_rows = 0
+    pk_null_or_empty = 0
+    pk_date_like = 0
     f32_n_valid = 0
     f32_micro_noisy = 0
     f32_macro_obs = 0
@@ -647,7 +681,8 @@ def audit_files_streaming(
                 bounded_cat_other[col] = 0
                 bounded_cat_totals[col] = 0
 
-    # Deterministic bounded reservoir sample (K = 10,000, seed = 42)
+    # Deterministic bounded reservoir sample (K = 10,000, seed = 42) — skipped when unused
+    need_reservoir = (baseline is not None) or active_policy.enable_benford or (registry is not None)
     rng = np.random.default_rng(RESERVOIR_SEED)
     reservoir_frames: list[pl.DataFrame] = []
     reservoir_rows = 0
@@ -664,9 +699,10 @@ def audit_files_streaming(
             comment_prefix=comment_prefix,
             storage_options=storage_options,
         )
-        if schema_sample is not None and resolved_cols is None:
-            resolved_cols = resolve_columns(schema_sample, column_mapping)
+        if schema_sample is not None and not schema_hash:
             schema_hash = compute_schema_hash(schema_sample)
+            if len(schema_sample) > 0 and resolved_cols is None:
+                resolved_cols = resolve_columns(schema_sample, column_mapping)
 
         deleted_sorted = _lookup_deleted_positions(file_path, deleted_positions_by_file)
         del_ptr = 0
@@ -675,7 +711,8 @@ def audit_files_streaming(
         for batch_df in batch_iter:
             if resolved_cols is None:
                 resolved_cols = resolve_columns(batch_df, column_mapping)
-                schema_hash = compute_schema_hash(batch_df)
+                if not schema_hash:
+                    schema_hash = compute_schema_hash(batch_df)
 
             raw_len = len(batch_df)
             if deleted_sorted is not None and del_ptr < len(deleted_sorted):
@@ -702,8 +739,14 @@ def audit_files_streaming(
             f_inline = _detect_inline_headers_and_null_bursts(batch_df)
             inline_affected += f_inline.affected_rows
 
-            f_pk = _detect_ddmmyy_key_wipe(batch_df, resolved_cols.id_col)
-            pk_corrupt_rows += f_pk.affected_rows
+            if resolved_cols.id_col and resolved_cols.id_col in batch_df.columns:
+                id_s = batch_df[resolved_cols.id_col]
+                if is_nested_or_binary_dtype(id_s.dtype) or id_s.dtype.is_numeric():
+                    pk_null_or_empty += int(id_s.is_null().sum())
+                else:
+                    s_id = id_s.cast(pl.String)
+                    pk_null_or_empty += int((s_id.is_null() | (s_id.str.strip_chars() == "")).sum())
+                    pk_date_like += int(s_id.drop_nulls().str.contains(r"^\d{4}-\d{2}-\d{2}$").sum())
 
             f32_stats = collect_float32_stats(batch_df, resolved_cols.price_col)
             f32_n_valid += f32_stats.n_valid
@@ -852,27 +895,35 @@ def audit_files_streaming(
                     else:
                         bounded_cat_other[col] += int(cnt)
 
-            # Update bounded reservoir sample
-            if reservoir_rows < RESERVOIR_MAX_ROWS:
-                take = min(b_len, RESERVOIR_MAX_ROWS - reservoir_rows)
-                if take == b_len:
-                    reservoir_frames.append(batch_df)
+            # Update bounded reservoir sample only when baseline/Benford/registry needs it (exact Algorithm R)
+            if need_reservoir:
+                if reservoir_rows < RESERVOIR_MAX_ROWS:
+                    take = min(b_len, RESERVOIR_MAX_ROWS - reservoir_rows)
+                    if take == b_len:
+                        reservoir_frames.append(batch_df)
+                    else:
+                        idx = rng.choice(b_len, size=take, replace=False)
+                        reservoir_frames.append(batch_df[idx.tolist()])
+                    reservoir_rows += take
                 else:
-                    idx = rng.choice(b_len, size=take, replace=False)
-                    reservoir_frames.append(batch_df[idx.tolist()])
-                reservoir_rows += take
-            else:
-                keep_prob = RESERVOIR_MAX_ROWS / float(total_rows)
-                n_replace = int(rng.binomial(b_len, min(keep_prob, 1.0)))
-                if n_replace > 0:
-                    sample_idx = rng.choice(b_len, size=min(n_replace, b_len), replace=False)
-                    reservoir_frames.append(batch_df[sample_idx.tolist()])
-                    combined = pl.concat(reservoir_frames, how="vertical_relaxed")
-                    if len(combined) > RESERVOIR_MAX_ROWS:
-                        trim_idx = rng.choice(len(combined), size=RESERVOIR_MAX_ROWS, replace=False)
-                        combined = combined[trim_idx.tolist()]
-                    reservoir_frames = [combined]
-                    reservoir_rows = len(combined)
+                    keep_prob = RESERVOIR_MAX_ROWS / float(total_rows)
+                    n_replace = min(int(rng.binomial(b_len, min(keep_prob, 1.0))), RESERVOIR_MAX_ROWS, b_len)
+                    if n_replace > 0:
+                        existing = (
+                            reservoir_frames[0]
+                            if len(reservoir_frames) == 1
+                            else pl.concat(reservoir_frames, how="vertical_relaxed")
+                        )
+                        keep_existing_idx = rng.choice(
+                            len(existing), size=max(0, RESERVOIR_MAX_ROWS - n_replace), replace=False
+                        )
+                        sample_idx = rng.choice(b_len, size=n_replace, replace=False)
+                        combined = pl.concat(
+                            [existing[keep_existing_idx.tolist()], batch_df[sample_idx.tolist()]],
+                            how="vertical_relaxed",
+                        )
+                        reservoir_frames = [combined]
+                        reservoir_rows = len(combined)
 
     reservoir_df = (
         pl.concat(reservoir_frames, how="vertical_relaxed") if reservoir_frames else pl.DataFrame()
@@ -895,17 +946,20 @@ def audit_files_streaming(
         affected_rows=inline_affected,
     )
 
+    pk_corrupt_rows = pk_null_or_empty + pk_date_like
     pk_rate = pk_corrupt_rows / max(total_rows, 1)
+    pk_triggered = (pk_null_or_empty / max(total_rows, 1) >= 0.05) or (pk_date_like > 0)
     pk_finding = DetectorFinding(
         detector="ddmmyy_key_wipe",
         category="STRUCTURAL_HARD",
-        severity="CRITICAL" if pk_rate >= 0.05 else "PASS",
-        triggered=pk_rate >= 0.05,
+        severity="CRITICAL" if pk_triggered else "PASS",
+        triggered=pk_triggered,
         metric_value=round(pk_rate, 5),
         threshold=0.05,
         summary=(
-            f"Primary key column '{resolved_final.id_col}' has {pk_rate * 100:.2f}% NULL/corrupted keys."
-            if pk_rate >= 0.05
+            f"Primary key column '{resolved_final.id_col}' has {pk_null_or_empty:,d} NULL/empty and "
+            f"{pk_date_like:,d} date-coerced keys ({pk_rate * 100:.2f}%)."
+            if pk_triggered
             else f"Primary key column '{resolved_final.id_col}' integrity verified ({pk_rate * 100:.2f}% null/corrupt)."
         ),
         affected_rows=pk_corrupt_rows,
@@ -913,14 +967,14 @@ def audit_files_streaming(
 
     f32_finding = build_float32_finding(
         resolved_final.price_col,
-        n_valid=max(f32_n_valid, total_rows) if resolved_final.price_col else 0,
+        n_valid=f32_n_valid if resolved_final.price_col else 0,
         micro_noisy=f32_micro_noisy,
         macro_obs=f32_macro_obs,
         macro_exp=f32_macro_exp,
         macro_var=f32_macro_var,
         macro_uniq_count=len(f32_macro_uniq),
-        threshold=0.02,
-        precision_digits=5,
+        threshold=0.05,
+        precision_digits=4,
     )
 
     if float(np.sum(weekday_counts)) >= 500:
@@ -1195,6 +1249,12 @@ def audit_files_streaming(
 
     tainted = len(drift_hits) > 0
     taint_reasons = [f"{f.detector}: {f.summary}" for f in drift_hits]
+    if extra_metadata and int(extra_metadata.get("mor_equality_delete_files", 0)) > 0:
+        eq_cnt = int(extra_metadata["mor_equality_delete_files"])
+        tainted = True
+        taint_reasons.append(
+            f"iceberg_mor_equality_deletes: {eq_cnt} equality-delete file(s) present (not anti-joined)."
+        )
 
     if (
         structural_hits >= 1
@@ -1277,6 +1337,7 @@ def audit_files_streaming(
             baseline_sha256=baseline.sha256() if baseline is not None else "",
             base_dir=base_dir,
             storage_options=storage_options,
+            precomputed_manifest=(manifest_sha256, audited_files),
         )
 
     metadata: dict[str, Any] = {

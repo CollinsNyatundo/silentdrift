@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import hmac
@@ -9,6 +10,7 @@ import json
 import secrets
 import sqlite3
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -21,14 +23,13 @@ _BASE_DDL_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS api_keys (
         key_id TEXT PRIMARY KEY,
-        key_prefix TEXT NOT NULL,
+        key_prefix TEXT NOT NULL UNIQUE,
         key_hash TEXT NOT NULL UNIQUE,
         scopes TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL
     )
     """,
-    "CREATE UNIQUE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash)",
     """
     CREATE TABLE IF NOT EXISTS audit_receipts (
         receipt_id TEXT PRIMARY KEY,
@@ -72,20 +73,27 @@ class AuditStore:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
+    @contextlib.contextmanager
     def _connect(
         self,
         *,
         isolation_level: Literal["DEFERRED", "IMMEDIATE", "EXCLUSIVE"] | None = "DEFERRED",
-    ) -> sqlite3.Connection:
+    ) -> Iterator[sqlite3.Connection]:
         con = sqlite3.connect(str(self.db_path), timeout=10.0, isolation_level=isolation_level)
         con.row_factory = sqlite3.Row
-        con.execute("PRAGMA journal_mode=WAL;")
-        con.execute("PRAGMA foreign_keys=ON;")
-        return con
+        try:
+            con.execute("PRAGMA foreign_keys=ON;")
+            if isolation_level is None:
+                yield con
+            else:
+                with con:
+                    yield con
+        finally:
+            con.close()
 
     def _init_schema(self) -> None:
-        con = self._connect(isolation_level=None)
-        try:
+        with self._connect(isolation_level=None) as con:
+            con.execute("PRAGMA journal_mode=WAL;")
             con.execute("BEGIN IMMEDIATE")
             try:
                 for stmt in _BASE_DDL_STATEMENTS:
@@ -102,8 +110,6 @@ class AuditStore:
             except Exception:
                 con.execute("ROLLBACK")
                 raise
-        finally:
-            con.close()
 
     @staticmethod
     def hash_api_key(raw_key: str) -> str:

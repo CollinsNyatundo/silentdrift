@@ -97,7 +97,7 @@ class BaselineBundle:
                 uniques = np.unique(arr)
                 n_unique = int(len(uniques))
                 is_constant = n_unique <= 1
-                probs = np.linspace(0.0, 1.0, bins)
+                probs = (np.arange(bins, dtype=np.float64) + 0.5) / float(bins)
                 quantiles = [float(x) for x in np.quantile(arr, probs)]
                 q25, q50, q75 = np.quantile(arr, [0.25, 0.50, 0.75])
                 iqr = float(q75 - q25)
@@ -121,7 +121,7 @@ class BaselineBundle:
             else:
                 from silentdrift.firewall import is_nested_or_binary_dtype
 
-                if is_nested_or_binary_dtype(series.dtype):
+                if series.dtype.is_numeric() or is_nested_or_binary_dtype(series.dtype):
                     continue
                 non_null = series.cast(pl.String).drop_nulls()
                 total_non_null = len(non_null)

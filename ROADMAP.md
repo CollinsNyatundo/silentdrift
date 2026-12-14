@@ -21,12 +21,17 @@
 - [x] Frozen public Python API (`silentdrift.__all__`), CLI exit-code contract (`0`, `1`, `2`, `3`, `78`), `FirewallPolicy` canonical `policy_hash()`, DSSE v1.0 payload type, `BaselineBundle` v1.0 schema, and `LakehouseGateResult` contract (`tests/test_v10_contract_freeze.py`).
 - [x] Full documentation sync (`README.md`, `ROADMAP.md`, `CHANGELOG.md`, `docs/02-TRD.md`, `docs/05-BACKEND-SCHEMA.md`, `docs/07-SECURITY-FRAMEWORK.md`, `docs/designs/silentdrift-v1-three-frontier-architecture.md`).
 
-## v1.1.0 – v1.1.1 — Parser Hardening, Full-Stream Parity, Macro Float32 ULP, Delta DVs, Iceberg MoR & Cloud URIs (Current Release)
+## v1.1.0 – v1.1.3 — Parser Hardening, Full-Stream Parity, Macro Float32 ULP, Delta DVs, Iceberg MoR & Cloud URIs (Completed)
 - [x] Fail-fast CSV unclosed-quote guard, `--delimiter`/`--encoding`/`--comment-prefix` support, 3-decimal currency (`KWD`/`BHD`) + negative refund safe IEEE-754 float32 detection, and macro-scale binary32 ULP Binomial z-test (`collect_float32_stats`, `|x| >= 2^25`) catching sovereign/enterprise power-of-2 collapse cleanly.
-- [x] Bounded `O(1)` full-stream detector parity for `year_day_swap` and `geo_entropy_birthday_paradox` catching `0.5%` localized corruptions in multi-million-row streams.
+- [x] Bounded `O(1)` full-stream detector parity for `year_day_swap` and `geo_entropy_birthday_paradox`, nested/Binary GeoParquet safety (`v1.1.2`), and `YYYY-MM-01` monthly panel guard (`v1.1.3`).
 - [x] Delta Lake Deletion Vector Z85 + Roaring64 decoding (`_deletion_vectors.py`), Iceberg MoR position-delete filtering & equality-delete metadata, and `s3://`/`gs://`/`abfs://`/`memory://` remote URI streaming (`_uris.py`).
 
-## v1.2+ — Post-1.1 Roadmap
+## v1.2.0 — Security-Hardened Attestations, Scalar Parquet Projection & Full-System Audit Remediation (Current Release)
+- [x] Cryptographic anti-downgrade in `verify_attestation()` (enforcing signed DSSE whenever `--public-key`/`--policy` is supplied, target SHA-256 verification in legacy mode, directory path-traversal defense, authenticated `keyid` attribution).
+- [x] Composite `action.yml` shell-quoting and `env:` injection hardening, `ci-gate` fail-closed default (`--fail-on-refusal` / `--no-fail-on-refusal`), SQLite connection/WAL leak fix, bounded `/v1/validate/json` + pre-auth rate limiting + JSON log escaping, and SSRF protection blocking `http://`/`https://` URIs by default.
+- [x] Scalar column projection (`columns=scalar_cols, use_threads=False`) + Arrow pool release + unused-reservoir bypass in `_streaming.py`, eager-vs-streaming parity (`ddmmyy_key_wipe` + `float32_quantization`), Delta `add.path` URL-decoding + DV CRC32/cardinality checks, and Iceberg MoR equality-delete tainting.
+
+## v1.3+ — Future Roadmap
 - [ ] Standalone `silentdrift-web` (`wasm-pack --target web`) zero-upload CSV browser scanner on `https://collinsnyagaka.com`.
 - [ ] Optional `silentdrift[ml]` 3-fold `HistGradientBoostingClassifier` C2ST + bivariate Spearman/Cramér's V drift.
 - [ ] Sigstore/Rekor transparency log submission, KMS/HSM signing providers, and CRL/OCSP key revocation.

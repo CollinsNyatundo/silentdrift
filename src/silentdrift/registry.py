@@ -126,11 +126,18 @@ class PathologyRegistry:
         self, df: pl.DataFrame, resolved: ColumnMapping
     ) -> list[DetectorFinding]:
         """Run non-builtin community rules (negative_amount, future_date, duplicate_key)."""
+        from silentdrift.firewall import is_nested_or_binary_dtype
+
         findings: list[DetectorFinding] = []
         max_valid_year = datetime.date.today().year + 1
 
         for sig in self.signatures:
-            if sig.rule_type == "negative_amount" and resolved.price_col and resolved.price_col in df.columns:
+            if (
+                sig.rule_type == "negative_amount"
+                and resolved.price_col
+                and resolved.price_col in df.columns
+                and not is_nested_or_binary_dtype(df[resolved.price_col].dtype)
+            ):
                 nums = df[resolved.price_col].cast(pl.Float64, strict=False).drop_nulls()
                 neg_cnt = int((nums < 0).sum())
                 ratio = neg_cnt / max(len(nums), 1)
@@ -151,7 +158,12 @@ class PathologyRegistry:
                         affected_rows=neg_cnt,
                     )
                 )
-            elif sig.rule_type == "future_date" and resolved.date_col and resolved.date_col in df.columns:
+            elif (
+                sig.rule_type == "future_date"
+                and resolved.date_col
+                and resolved.date_col in df.columns
+                and not is_nested_or_binary_dtype(df[resolved.date_col].dtype)
+            ):
                 years = (
                     df[resolved.date_col]
                     .cast(pl.String)
@@ -178,7 +190,12 @@ class PathologyRegistry:
                         affected_rows=fut_cnt,
                     )
                 )
-            elif sig.rule_type == "duplicate_key" and resolved.id_col and resolved.id_col in df.columns:
+            elif (
+                sig.rule_type == "duplicate_key"
+                and resolved.id_col
+                and resolved.id_col in df.columns
+                and not is_nested_or_binary_dtype(df[resolved.id_col].dtype)
+            ):
                 ids = df[resolved.id_col].cast(pl.String).drop_nulls()
                 dup_cnt = int(len(ids) - ids.n_unique())
                 ratio = dup_cnt / max(len(ids), 1)

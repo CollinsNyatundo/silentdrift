@@ -1,14 +1,40 @@
-"""Cloud/object-store & local URI abstraction for lakehouse streaming and manifests (v1.1.0)."""
+"""Cloud/object-store & local URI abstraction for lakehouse streaming and manifests (v1.2.0)."""
 
 from __future__ import annotations
 
 import importlib
+import ipaddress
+import os
+import socket
 from pathlib import Path
 from typing import IO, Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
-_REMOTE_SCHEMES = frozenset({"s3", "s3a", "gs", "gcs", "abfs", "abfss", "az", "adl", "memory", "mock", "http", "https"})
+_OBJECT_STORE_SCHEMES = frozenset(
+    {"s3", "s3a", "s3n", "gs", "gcs", "abfs", "abfss", "az", "adl", "memory", "mock"}
+)
+_HTTP_SCHEMES = frozenset({"http", "https"})
+
+
+def _validate_http_uri_safe(uri: str) -> None:
+    if os.getenv("SILENTDRIFT_ALLOW_HTTP_URIS", "").lower() not in ("1", "true", "yes"):
+        raise ValueError(
+            f"HTTP/HTTPS URI '{uri}' is blocked by default to prevent SSRF. "
+            "Set SILENTDRIFT_ALLOW_HTTP_URIS=true to opt in explicitly."
+        )
+    parsed = urlparse(uri)
+    host = (parsed.hostname or "").strip().lower()
+    if not host or host in ("localhost", "metadata.google.internal", "169.254.169.254"):
+        raise ValueError(f"Blocked unsafe HTTP/HTTPS host in URI: '{uri}'.")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+    except OSError as exc:
+        raise ValueError(f"Failed to resolve host '{host}': {exc}") from exc
+    for info in infos:
+        ip_obj = ipaddress.ip_address(info[4][0])
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+            raise ValueError(f"Blocked non-public IP address ({ip_obj}) resolved for URI '{uri}'.")
 
 
 def is_remote_uri(target: Path | str) -> bool:
@@ -16,26 +42,44 @@ def is_remote_uri(target: Path | str) -> bool:
     if isinstance(target, Path):
         return False
     parsed = urlparse(str(target))
-    return parsed.scheme.lower() in _REMOTE_SCHEMES
+    scheme = parsed.scheme.lower()
+    return scheme in _OBJECT_STORE_SCHEMES or scheme in _HTTP_SCHEMES
+
+
+def normalize_object_uri(uri: str) -> str:
+    """Canonicalize Hadoop S3 schemes (s3a://, s3n://) to s3:// for consistent matching."""
+    low = uri.lower()
+    if low.startswith("s3a://"):
+        return "s3://" + uri[6:]
+    if low.startswith("s3n://"):
+        return "s3://" + uri[6:]
+    return uri
 
 
 def normalize_target(target: Path | str) -> Path | str:
     """Convert file:// URIs or local strings into Path; keep remote URIs as strings."""
+    if isinstance(target, Path):
+        return target
     s = str(target)
     if is_remote_uri(s):
         return s
     parsed = urlparse(s)
     if parsed.scheme == "file":
-        return Path(url2pathname(parsed.path))
+        raw_path = parsed.path
+        # Handle Windows file://C:/path where urlparse places 'C:' in netloc
+        if parsed.netloc and len(parsed.netloc) == 2 and parsed.netloc[1] == ":":
+            raw_path = f"/{parsed.netloc}{raw_path}"
+        return Path(url2pathname(raw_path))
     return Path(s)
 
 
 def join_uri(base: Path | str, rel: str) -> str:
-    """Join a relative child path onto either a local directory or a remote URI prefix."""
+    """Join a relative child path onto either a local directory (or file://) or a remote URI prefix."""
     clean_rel = rel.lstrip("/")
-    if is_remote_uri(base):
-        return f"{str(base).rstrip('/')}/{clean_rel}"
-    return str(Path(base) / clean_rel)
+    norm_base = normalize_target(base)
+    if isinstance(norm_base, Path):
+        return str(norm_base / clean_rel)
+    return f"{norm_base.rstrip('/')}/{clean_rel}"
 
 
 def _open_via_fsspec(uri: str, storage_options: dict[str, Any] | None = None) -> IO[bytes] | None:
@@ -48,6 +92,29 @@ def _open_via_fsspec(uri: str, storage_options: dict[str, Any] | None = None) ->
     return of.open()
 
 
+def _pyarrow_fs_from_uri(uri: str, storage_options: dict[str, Any] | None = None) -> tuple[Any, str]:
+    pafs = importlib.import_module("pyarrow.fs")
+    parsed = urlparse(uri)
+    scheme = parsed.scheme.lower()
+    opts = dict(storage_options or {})
+    if scheme in ("s3", "s3a", "s3n"):
+        anon = bool(opts.get("anon", opts.get("anonymous", False)))
+        s3_kwargs: dict[str, Any] = {"anonymous": anon}
+        if "endpoint_url" in opts:
+            s3_kwargs["endpoint_override"] = opts["endpoint_url"]
+        if "region" in opts:
+            s3_kwargs["region"] = opts["region"]
+        fs = pafs.S3FileSystem(**s3_kwargs)
+        fs_path = f"{parsed.netloc}{parsed.path}".lstrip("/")
+        return fs, fs_path
+    if scheme in ("gs", "gcs"):
+        anon = bool(opts.get("anon", opts.get("anonymous", False)))
+        fs = pafs.GcsFileSystem(anonymous=anon)
+        fs_path = f"{parsed.netloc}{parsed.path}".lstrip("/")
+        return fs, fs_path
+    return pafs.FileSystem.from_uri(uri)
+
+
 def open_binary_stream(
     target: Path | str,
     storage_options: dict[str, Any] | None = None,
@@ -57,18 +124,20 @@ def open_binary_stream(
     if isinstance(norm, Path):
         return norm.open("rb")
 
+    if urlparse(norm).scheme.lower() in _HTTP_SCHEMES:
+        _validate_http_uri_safe(norm)
+
     stream = _open_via_fsspec(norm, storage_options=storage_options)
     if stream is not None:
         return stream
 
     try:
-        pafs = importlib.import_module("pyarrow.fs")
+        fs, fs_path = _pyarrow_fs_from_uri(norm, storage_options=storage_options)
     except ImportError as exc:
         raise ImportError(
             f"Remote URI '{norm}' requires optional dependency 'fsspec' or 'pyarrow'. "
-            'Install with: pip install "silentdrift[iceberg]" or "pip install fsspec"'
+            'Install with: pip install "silentdrift[cloud]" or "pip install fsspec"'
         ) from exc
-    fs, fs_path = pafs.FileSystem.from_uri(norm)
     return fs.open_input_file(fs_path)
 
 
@@ -103,13 +172,14 @@ def open_pyarrow_parquet(
     if isinstance(norm, Path):
         return pq.ParquetFile(str(norm))
 
+    if urlparse(norm).scheme.lower() in _HTTP_SCHEMES:
+        _validate_http_uri_safe(norm)
+
     try:
         fsspec = importlib.import_module("fsspec")
         pafs = importlib.import_module("pyarrow.fs")
-        fs_obj, inner_path = fsspec.core.url_to_fs(norm, **(storage_options or {}))
-        pa_fs = pafs.PyFileSystem(pafs.FSSpecHandler(fs_obj))
-        return pq.ParquetFile(inner_path, filesystem=pa_fs)
-    except Exception:
-        pafs = importlib.import_module("pyarrow.fs")
-        pa_fs, fs_path = pafs.FileSystem.from_uri(norm)
-        return pq.ParquetFile(fs_path, filesystem=pa_fs)
+        fs_obj, inner_path = fsspec.core.url_to_fs(norm, **dict(storage_options or {}))
+        return pq.ParquetFile(inner_path, filesystem=pafs.PyFileSystem(pafs.FSSpecHandler(fs_obj)))
+    except ImportError:
+        fs, fs_path = _pyarrow_fs_from_uri(norm, storage_options=storage_options)
+        return pq.ParquetFile(fs_path, filesystem=fs)

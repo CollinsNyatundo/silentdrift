@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import polars as pl
 
@@ -61,14 +62,6 @@ def audit_delta_version(
     storage_options: dict[str, Any] | None = None,
 ) -> LakehouseGateResult:
     """Audit incremental Add actions & Delta Deletion Vectors in _delta_log/{version:020d}.json."""
-    try:
-        import deltalake  # noqa: F401
-    except ImportError as exc:
-        raise ImportError(
-            "Missing optional dependency 'deltalake'. "
-            'Install with: pip install "silentdrift[delta]"'
-        ) from exc
-
     table_norm = normalize_target(table_uri)
     commit_target = normalize_target(join_uri(table_uri, f"_delta_log/{int(version):020d}.json"))
     if isinstance(commit_target, Path) and not commit_target.is_file():
@@ -79,7 +72,7 @@ def audit_delta_version(
     except FileNotFoundError as exc:
         raise FileNotFoundError(f"Delta commit log not found for version {version}: '{commit_target}'.") from exc
 
-    added_paths: list[Path | str] = []
+    active_adds: dict[str, Path | str] = {}
     deleted_positions_by_file: dict[str, set[int]] = {}
     dv_count = 0
     dv_rows_requested = 0
@@ -91,13 +84,15 @@ def audit_delta_version(
         action = json.loads(line)
         if "add" in action and isinstance(action["add"], dict):
             add_obj = action["add"]
-            rel_path = str(add_obj["path"])
+            raw_rel = str(add_obj["path"])
+            rel_path = unquote(raw_rel)
             full_target = (
                 rel_path
                 if is_remote_uri(rel_path)
                 else normalize_target(join_uri(table_uri, rel_path))
             )
-            added_paths.append(full_target)
+            key = str(full_target)
+            active_adds[key] = full_target
             dv_desc = add_obj.get("deletionVector")
             if isinstance(dv_desc, dict):
                 dv_count += 1
@@ -108,9 +103,25 @@ def audit_delta_version(
                 )
                 dv_rows_requested += len(dv_rows)
                 if dv_rows:
-                    deleted_positions_by_file[str(full_target)] = dv_rows
+                    deleted_positions_by_file[key] = dv_rows
+            else:
+                deleted_positions_by_file.pop(key, None)
+        elif "remove" in action and isinstance(action["remove"], dict):
+            skipped_delete_files += 1
+            rem_rel = unquote(str(action["remove"].get("path", "")))
+            if rem_rel:
+                rem_target = (
+                    rem_rel
+                    if is_remote_uri(rem_rel)
+                    else normalize_target(join_uri(table_uri, rem_rel))
+                )
+                rem_key = str(rem_target)
+                active_adds.pop(rem_key, None)
+                deleted_positions_by_file.pop(rem_key, None)
         elif "remove" in action:
             skipped_delete_files += 1
+
+    added_paths: list[Path | str] = list(active_adds.values())
 
     return audit_parquet_files(
         added_paths,

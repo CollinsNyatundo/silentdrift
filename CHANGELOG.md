@@ -2,6 +2,26 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [1.2.0] - 2026-12-14
+### Security & Cryptography
+- **DSSE v1.0 Anti-Downgrade & Directory Path-Traversal Hardening (`attestation.py`):**
+  - Enforced `require_signed=True` whenever `public_key_pem` or `expected_policy` is supplied to `verify_attestation()`, preventing unsigned v0.4.0 downgrade attacks. Legacy unsigned mode (explicitly without key/policy) now also hashes and verifies `target_path` against `input_sha256`.
+  - Rejected absolute paths, `..` traversal, and symlink escapes in directory-mode verification; returned cryptographically authenticated `expected_keyid` instead of unsigned `sig_entry["keyid"]`; added control-character guards in `compute_file_manifest()` and multi-file schema checks.
+- **GitHub Action & CI Security (`action.yml`, `.github/workflows/ci.yml`, `cli.py`):**
+  - Fixed unquoted `silentdrift>=0.4.0` bash redirection bug and bridged all `${{ inputs.* }}` via step-level `env:` variables in `action.yml`.
+  - Defaulted `silentdrift ci-gate` to fail closed on `TIER_3_HARD_REFUSAL` (`--fail-on-refusal` / `--no-fail-on-refusal`), sanitized `GITHUB_STEP_SUMMARY` Markdown, eliminated 4x file reads/TOCTOU by passing `precomputed_manifest` into `sign_receipt_dsse()`, and added `permissions: { contents: read }` + expanded module coverage enforcement in `ci.yml`.
+- **FastAPI Sidecar, SQLite WAL & SSRF Protection (`api/app.py`, `storage.py`, `_uris.py`, `observability.py`):**
+  - Fixed SQLite connection/WAL read-lock leaks in `AuditStore` via `@contextlib.contextmanager` closing every connection and moved `PRAGMA journal_mode=WAL` to `_init_schema()` only.
+  - Bounded `POST /v1/validate/json` at 10 MB with threadpool DataFrame construction and canonical JSON content hashing; added pre-auth IP rate limiting, `key_id`-keyed quotas with bounded LRU/TTL eviction, full-buffer UTF-8/NUL validation, JSON-escaped logging, and Uvicorn factory launch (`create_app`).
+  - Blocked `http://`/`https://` URIs by default in `_uris.py` to prevent SSRF (opt-in `SILENTDRIFT_ALLOW_HTTP_URIS=true` with private/link-local/IMDS IP rejection); wired `BatchSpanProcessor(OTLPSpanExporter())` and Prometheus label escaping in `observability.py`.
+
+### Core Engine, Streaming Memory & Lakehouse Fixes
+- **Bounded GeoParquet Memory (`_streaming.py`):** Projected only scalar Parquet columns (`columns=scalar_cols, use_threads=False`), closed `ParquetFile`, released Arrow memory pool (`release_unused()`), skipped unused reservoir allocation, and replaced biased reservoir trimming with exact Algorithm R.
+- **Eager-vs-Streaming & Statistical Parity (`_streaming.py`, `firewall.py`, `baseline.py`, `drift.py`, `registry.py`, `pk_recovery.py`, `bak_extractor.py`):**
+  - Unified streaming `ddmmyy_key_wipe` (`date_like > 0` trigger) and `float32_quantization` (`threshold=0.05`, `n_valid=f32_n_valid`) with eager mode; added token-boundary column matching and nested-dtype guards across `resolve_columns()` and `registry.py`; fixed Benford IEEE-754 leading-digit epsilon (`+1e-12`), midpoint Wasserstein quantiles, and all-NULL numeric baseline guard; fixed `pk_recovery.py` anchor invalidation and `bak_extractor.py` full deflate decompression + `slot_cnt` bounds.
+- **Delta Lake & Iceberg MoR (`delta_gate.py`, `_deletion_vectors.py`, `iceberg_gate.py`):**
+  - Added URL-decoding (`unquote`) on Delta `add.path`, same-commit `add`/`remove` reconciliation, `file://` URI normalization, and Delta DV `.bin` CRC32 + cardinality verification; tainted receipts when Iceberg MoR equality deletes (`content == 2`) are present and bounded position-delete index memory.
+
 ## [1.1.3] - 2026-12-13
 ### Fixed
 - **Monthly `YYYY-MM-01` Panel Guard in `year_day_swap` (`firewall.py`, `_streaming.py`):**

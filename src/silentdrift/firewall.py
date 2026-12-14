@@ -6,6 +6,7 @@ import datetime
 import hashlib
 import json
 import math
+import re
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -148,17 +149,24 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
     ) -> str | None:
         if explicit and explicit in cols:
             return explicit
-        # 1. Exact semantic name match first
+        # 1. Exact semantic name match first (scalar columns only)
         for hint in name_hints:
-            if hint in lower_map:
+            if hint in lower_map and not is_nested_or_binary_dtype(df[lower_map[hint]].dtype):
                 return lower_map[hint]
-        # 2. Substring semantic match (respecting exclusions)
+        # 2. Token-boundary / semantic match (respecting exclusions, scalar columns only)
         for c in cols:
+            if is_nested_or_binary_dtype(df[c].dtype):
+                continue
             cl = c.lower()
             if exclude_substrings and any(ex in cl for ex in exclude_substrings):
                 continue
-            if any(hint in cl for hint in name_hints):
-                return c
+            tokens = set(re.split(r"[_\-\s]+", cl))
+            for hint in name_hints:
+                if len(hint) <= 4:
+                    if hint in tokens or cl.endswith(f"_{hint}") or cl.startswith(f"{hint}_"):
+                        return c
+                elif hint in cl:
+                    return c
         # 3. Content-pattern fallback on 200-row sample (respecting exclusions)
         if value_regex and len(sample) > 0:
             for c in cols:

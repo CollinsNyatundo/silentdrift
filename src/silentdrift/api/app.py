@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 import uuid
 from collections import defaultdict, deque
@@ -35,13 +36,19 @@ class _RedactingFormatter(logging.Formatter):
     _SECRET_RE = re.compile(r"(sd_[A-Za-z0-9_-]{12,}|Bearer\s+\S+)", re.IGNORECASE)
 
     def format(self, record: logging.LogRecord) -> str:
-        msg = super().format(record)
-        return self._SECRET_RE.sub("[REDACTED]", msg)
+        raw_msg = record.getMessage()
+        safe_msg = self._SECRET_RE.sub("[REDACTED]", raw_msg)
+        payload = {
+            "ts": self.formatTime(record, self.datefmt),
+            "level": record.levelname,
+            "msg": safe_msg,
+        }
+        return json.dumps(payload, ensure_ascii=True)
 
 
 if not logger.handlers:
     _handler = logging.StreamHandler()
-    _handler.setFormatter(_RedactingFormatter('{"ts":"%(asctime)s","level":"%(levelname)s","msg":"%(message)s"}'))
+    _handler.setFormatter(_RedactingFormatter())
     logger.addHandler(_handler)
     logger.setLevel(logging.INFO)
 
@@ -92,23 +99,38 @@ class HealthDTO(BaseModel):
 
 
 class SlidingWindowRateLimiter:
-    """In-memory sliding-window rate limiter per caller identity (Vuln #45)."""
+    """Thread-safe in-memory sliding-window rate limiter with bounded key eviction (Vuln #45)."""
 
-    def __init__(self, max_requests: int = 60, window_seconds: int = 60) -> None:
+    def __init__(self, max_requests: int = 60, window_seconds: int = 60, max_keys: int = 10_000) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
+        self.max_keys = max_keys
+        self._lock = threading.Lock()
         self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def _evict_expired(self, cutoff: float) -> None:
+        stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
+        for k in stale:
+            del self._hits[k]
+        if len(self._hits) > self.max_keys:
+            # Evict oldest keys first
+            oldest = sorted(self._hits.items(), key=lambda item: item[1][-1] if item[1] else 0.0)
+            for k, _ in oldest[: len(self._hits) - self.max_keys]:
+                del self._hits[k]
 
     def check(self, key: str) -> bool:
         now = time.monotonic()
-        q = self._hits[key]
         cutoff = now - self.window_seconds
-        while q and q[0] < cutoff:
-            q.popleft()
-        if len(q) >= self.max_requests:
-            return False
-        q.append(now)
-        return True
+        with self._lock:
+            if len(self._hits) >= self.max_keys:
+                self._evict_expired(cutoff)
+            q = self._hits[key]
+            while q and q[0] < cutoff:
+                q.popleft()
+            if len(q) >= self.max_requests:
+                return False
+            q.append(now)
+            return True
 
 
 def create_app(
@@ -131,6 +153,10 @@ def create_app(
 
     store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
     limiter = SlidingWindowRateLimiter(max_requests=rate_limit_max, window_seconds=rate_limit_window_s)
+    preauth_limiter = SlidingWindowRateLimiter(
+        max_requests=max(rate_limit_max * 2, 120),
+        window_seconds=rate_limit_window_s,
+    )
     metrics = SilentDriftMetrics()
     scorecard_file = Path(
         scorecard_path
@@ -161,6 +187,19 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"error": "Credentials must be sent via X-API-Key header, never in URLs."},
             )
+        if request.url.path == "/v1/validate/json":
+            cl = request.headers.get("content-length")
+            if cl and cl.isdigit() and int(cl) > MAX_UPLOAD_BYTES:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={"error": "JSON payload exceeds 10 MB limit."},
+                )
+            body = await request.body()
+            if len(body) > MAX_UPLOAD_BYTES:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={"error": "JSON payload exceeds 10 MB limit."},
+                )
 
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
@@ -185,13 +224,25 @@ def create_app(
         request: Request,
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     ) -> AuthenticatedCaller:
+        client_host = request.client.host if request.client else "local"
         if not x_api_key:
+            if not preauth_limiter.check(f"unauth:{client_host}"):
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded.",
+                    headers={"Retry-After": str(preauth_limiter.window_seconds)},
+                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-API-Key header.")
-        caller = store.authenticate_key(x_api_key)
+        caller = await run_in_threadpool(store.authenticate_key, x_api_key)
         if caller is None:
+            if not preauth_limiter.check(f"badkey:{client_host}"):
+                raise HTTPException(
+                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                    detail="Rate limit exceeded.",
+                    headers={"Retry-After": str(preauth_limiter.window_seconds)},
+                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked API key.")
-        rate_id = f"{caller.key_prefix}:{request.client.host if request.client else 'local'}"
-        if not limiter.check(rate_id):
+        if not limiter.check(caller.key_id):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Rate limit exceeded.",
@@ -233,13 +284,13 @@ def create_app(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Uploaded CSV exceeds 10 MB limit.",
             )
-        if not raw or b"\x00" in raw[:4096]:
+        if not raw or b"\x00" in raw:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Uploaded file must be a non-empty UTF-8 CSV (binary payloads rejected).",
             )
         try:
-            raw[:4096].decode("utf-8")
+            await run_in_threadpool(raw.decode, "utf-8")
         except UnicodeDecodeError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -304,9 +355,18 @@ def create_app(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Row count {len(payload.records)} exceeds sync API ceiling of {max_sync_rows:,d} rows.",
             )
-        df = pl.DataFrame(payload.records) if payload.records else pl.DataFrame()
+        try:
+            df = await run_in_threadpool(
+                lambda: pl.DataFrame(payload.records) if payload.records else pl.DataFrame()
+            )
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Malformed or incompatible JSON record types.",
+            ) from exc
+        canonical_bytes = json.dumps(payload.records, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
-        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, None, False)
+        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, canonical_bytes, False)
         await run_in_threadpool(store.save_receipt, receipt)
         metrics.record(receipt)
         dto = ValidationReceiptDTO(
@@ -357,6 +417,3 @@ def create_app(
         )
 
     return app
-
-
-app = create_app()

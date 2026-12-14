@@ -207,16 +207,22 @@ def run_postgres_copy_target(
             t0 = time.perf_counter()
             try:
                 with con.cursor() as cur:
-                    cur.execute("DROP TABLE IF EXISTS silentdrift_stage;")
+                    cur.execute("DROP TABLE IF EXISTS pg_temp.silentdrift_stage;")
                     cur.execute(contract["ddl"])
                     with cur.copy(contract["load_cmd"]) as copy:
-                        copy.write(csv_path.read_bytes())
+                        with csv_path.open("rb") as fh:
+                            while True:
+                                chunk = fh.read(1_048_576)
+                                if not chunk:
+                                    break
+                                copy.write(chunk)
                     cur.execute("SELECT COUNT(*) FROM silentdrift_stage;")
                     rows_loaded = int(cur.fetchone()[0])
                     cur.execute("SELECT COUNT(DISTINCT EXTRACT(YEAR FROM Order_Date)) FROM silentdrift_stage;")
                     distinct_years = int(cur.fetchone()[0])
                     cur.execute("SELECT SUM(Quantity_Ordered * Price_Each) FROM silentdrift_stage;")
-                    rev_dec = Decimal(str(cur.fetchone()[0]))
+                    rev_raw = cur.fetchone()[0]
+                    rev_dec = Decimal("0.00") if rev_raw is None else Decimal(str(rev_raw))
                     drift_dec = abs(gt_rev - rev_dec)
                     outcome = _classify_outcome(pathology, None, 0, 0, distinct_years, base_years, drift_dec)
                     results.append(

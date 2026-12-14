@@ -115,8 +115,10 @@ def test_dsse_full_7_state_adversarial_matrix(tmp_path: Path) -> None:
         json.dumps({**l_base, "elapsed_ms": rd["elapsed_ms"], "receipt_sha256": _compute_receipt_hash(l_base)}),
         encoding="utf-8",
     )
-    r7 = verify_attestation(l_path, csv_p, public_key_pem=pub_pem)
+    r7 = verify_attestation(l_path, csv_p)
+    r7_downgrade = verify_attestation(l_path, csv_p, public_key_pem=pub_pem)
     r7_strict = verify_attestation(l_path, csv_p, public_key_pem=pub_pem, require_signed=True)
+    assert r7_downgrade.status == VerificationStatus.SIGNATURE_INVALID
 
     observed = {r1.status, r2.status, r3.status, r4.status, r5.status, r6.status, r7.status}
     assert observed == set(VerificationStatus)

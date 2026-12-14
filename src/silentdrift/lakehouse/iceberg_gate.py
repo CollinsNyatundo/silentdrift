@@ -7,26 +7,38 @@ from typing import Any
 
 from silentdrift.baseline import BaselineBundle
 from silentdrift.firewall import ColumnMapping, FirewallPolicy
-from silentdrift.lakehouse._streaming import LakehouseGateResult, audit_parquet_files
-from silentdrift.lakehouse._uris import normalize_target, open_pyarrow_parquet
+from silentdrift.lakehouse._streaming import LakehouseGateResult, MemoryBudgetExceededError, audit_parquet_files
+from silentdrift.lakehouse._uris import normalize_object_uri, normalize_target, open_pyarrow_parquet
 
 
 def _read_iceberg_position_deletes(
     delete_targets: list[Path | str],
     storage_options: dict[str, Any] | None = None,
+    *,
+    max_memory_mb: int = 1024,
 ) -> dict[str, set[int]]:
     """Read Iceberg v2/v3 position-delete Parquet files (file_path, pos) into a bounded lookup map."""
     deleted_by_file: dict[str, set[int]] = {}
+    max_entries = max(max_memory_mb, 1) * 10_000
+    total_entries = 0
     for target in delete_targets:
         pf = open_pyarrow_parquet(target, storage_options=storage_options)
-        for rb in pf.iter_batches(batch_size=65_536, columns=["file_path", "pos"]):
+        for rb in pf.iter_batches(batch_size=65_536, columns=["file_path", "pos"], use_threads=False):
             file_col = rb.column("file_path").to_pylist()
             pos_col = rb.column("pos").to_pylist()
             for fp, pos in zip(file_col, pos_col):
                 if fp is None or pos is None:
                     continue
-                norm_key = str(normalize_target(str(fp)))
-                deleted_by_file.setdefault(norm_key, set()).add(int(pos))
+                norm_key = normalize_object_uri(str(normalize_target(str(fp))))
+                bucket = deleted_by_file.setdefault(norm_key, set())
+                pos_int = int(pos)
+                if pos_int not in bucket:
+                    bucket.add(pos_int)
+                    total_entries += 1
+                    if total_entries > max_entries:
+                        raise MemoryBudgetExceededError(
+                            f"Iceberg position-delete index exceeded bounded ceiling ({max_entries:,d} rows for max_memory_mb={max_memory_mb})."
+                        )
     return deleted_by_file
 
 
@@ -103,7 +115,11 @@ def audit_iceberg_snapshot(
                 mor_equality_delete_files += 1
 
     deleted_positions_by_file = (
-        _read_iceberg_position_deletes(pos_delete_paths, storage_options=storage_options)
+        _read_iceberg_position_deletes(
+            pos_delete_paths,
+            storage_options=storage_options,
+            max_memory_mb=max_memory_mb,
+        )
         if pos_delete_paths
         else None
     )

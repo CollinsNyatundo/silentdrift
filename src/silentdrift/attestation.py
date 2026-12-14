@@ -160,11 +160,15 @@ def compute_file_manifest(
             if base_dir is not None and not is_remote_uri(base_dir):
                 try:
                     rel = p.resolve().relative_to(Path(base_dir).resolve()).as_posix()
-                except ValueError:
-                    rel = p.name
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Audited file '{p}' is outside base_dir '{base_dir}'."
+                    ) from exc
             else:
                 rel = p.name
         rel_nfc = unicodedata.normalize("NFC", rel)
+        if any(ch in rel_nfc for ch in ("\t", "\n", "\r", "\x00")):
+            raise ValueError(f"Manifest relative_path contains forbidden control characters: {rel_nfc!r}")
         byte_size, file_sha = hash_file_chunked(raw_p, storage_options=storage_options)
         entries.append(
             {
@@ -191,6 +195,8 @@ def dsse_pae(payload_type: str, payload_bytes: bytes) -> bytes:
 def _load_pem_bytes(source: Path | str | bytes) -> bytes:
     if isinstance(source, bytes):
         return source
+    if isinstance(source, str) and "-----BEGIN " in source:
+        return source.encode("utf-8")
     p = Path(source)
     if p.exists() and p.is_file():
         return p.read_bytes()
@@ -218,6 +224,7 @@ def sign_receipt_dsse(
     baseline_sha256: str = "",
     base_dir: Path | str | None = None,
     storage_options: dict[str, Any] | None = None,
+    precomputed_manifest: tuple[str, list[dict[str, Any]]] | None = None,
 ) -> DSSEAttestation:
     """Emit a DSSE v1.0 Ed25519 attestation bound to committed file bytes and policy/schema hashes."""
     if receipt.input_hash_source != "content":
@@ -233,11 +240,14 @@ def sign_receipt_dsse(
     if not isinstance(priv_key, ed25519_priv_cls):
         raise ValueError("Only Ed25519 private keys are supported for SilentDrift DSSE attestations.")
 
-    manifest_sha256, audited_files = compute_file_manifest(
-        audited_paths,
-        base_dir=base_dir,
-        storage_options=storage_options,
-    )
+    if precomputed_manifest is not None:
+        manifest_sha256, audited_files = precomputed_manifest
+    else:
+        manifest_sha256, audited_files = compute_file_manifest(
+            audited_paths,
+            base_dir=base_dir,
+            storage_options=storage_options,
+        )
     active_policy = policy or FirewallPolicy()
     from silentdrift import __version__
 
@@ -273,27 +283,35 @@ def sign_receipt_dsse(
 
 
 def _compute_target_schema_hash(file_paths: Sequence[Path]) -> str:
-    first = file_paths[0]
-    suffix = first.suffix.lower()
-    if suffix == ".parquet":
-        df = pl.read_parquet(first, n_rows=1)
-    else:
-        df = pl.read_csv(
-            first,
-            infer_schema=False,
-            ignore_errors=False,
-            n_rows=1,
-            null_values=["", "NULL", "null", "NaN"],
-        )
-    return compute_schema_hash(df)
+    hashes: list[str] = []
+    for fp in file_paths:
+        suffix = fp.suffix.lower()
+        if suffix == ".parquet":
+            df = pl.read_parquet(fp, n_rows=1)
+        else:
+            df = pl.read_csv(
+                fp,
+                infer_schema=False,
+                ignore_errors=False,
+                n_rows=1,
+                null_values=["", "NULL", "null", "NaN"],
+            )
+        hashes.append(compute_schema_hash(df))
+    if len(set(hashes)) > 1:
+        raise ValueError(f"Inconsistent schemas across {len(file_paths)} target files.")
+    return hashes[0]
 
 
-def _verify_legacy_v04_receipt(raw: dict[str, Any], require_signed: bool) -> VerificationResult:
+def _verify_legacy_v04_receipt(
+    raw: dict[str, Any],
+    target_path: Path | str,
+    require_signed: bool,
+) -> VerificationResult:
     if require_signed:
         return VerificationResult(
             status=VerificationStatus.SIGNATURE_INVALID,
             keyid=None,
-            details="Unsigned legacy v0.4.0 receipt rejected because --require-signed was specified.",
+            details="Unsigned legacy v0.4.0 receipt rejected because cryptographic verification was required.",
         )
     extra_keys = set(raw.keys()) - _LEGACY_V04_ALLOWED_ENVELOPE_KEYS
     if extra_keys:
@@ -317,10 +335,27 @@ def _verify_legacy_v04_receipt(raw: dict[str, Any], require_signed: bool) -> Ver
             keyid=None,
             details="Legacy v0.4.0 receipt_sha256 does not match canonical payload.",
         )
+    target = Path(target_path)
+    if not target.is_file():
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid=None,
+            details=f"Legacy v0.4.0 target file does not exist: '{target}'.",
+        )
+    _, actual_file_sha = hash_file_chunked(target)
+    if actual_file_sha != str(raw["input_sha256"]):
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid=None,
+            details=(
+                f"Legacy v0.4.0 target SHA-256 mismatch (expected {raw['input_sha256']}, "
+                f"computed {actual_file_sha})."
+            ),
+        )
     return VerificationResult(
         status=VerificationStatus.LEGACY_UNSIGNED_SHA256_VALID,
         keyid=None,
-        details="Verified legacy v0.4.0 unsigned receipt SHA-256 integrity (no Ed25519 signature).",
+        details="Verified legacy v0.4.0 unsigned receipt and target SHA-256 integrity (no Ed25519 signature).",
     )
 
 
@@ -350,7 +385,8 @@ def verify_attestation(
         )
 
     if "payloadType" not in raw and "signatures" not in raw:
-        return _verify_legacy_v04_receipt(raw, require_signed=require_signed)
+        effective_require_signed = require_signed or (public_key_pem is not None) or (expected_policy is not None)
+        return _verify_legacy_v04_receipt(raw, target_path, require_signed=effective_require_signed)
 
     if public_key_pem is None:
         return VerificationResult(
@@ -410,7 +446,7 @@ def verify_attestation(
             sig_raw = base64.b64decode(str(sig_entry["sig"]), validate=True)
             pub_key.verify(sig_raw, pae)
             sig_verified = True
-            matched_keyid = str(sig_entry.get("keyid", expected_keyid))
+            matched_keyid = expected_keyid
             break
         except Exception:
             continue
@@ -429,6 +465,12 @@ def verify_attestation(
             status=VerificationStatus.MALFORMED_ENVELOPE,
             keyid=matched_keyid,
             details=f"Decoded DSSE payload is not valid JSON: {exc}",
+        )
+    if not isinstance(statement, dict):
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=matched_keyid,
+            details="Decoded DSSE payload root must be a JSON object.",
         )
 
     audited_files = statement.get("audited_files")
@@ -452,9 +494,37 @@ def verify_attestation(
         resolved_files = [target]
     elif target.is_dir():
         base_dir = target
+        target_resolved = target.resolve()
         for entry in audited_files:
+            if not isinstance(entry, dict):
+                return VerificationResult(
+                    status=VerificationStatus.MALFORMED_ENVELOPE,
+                    keyid=matched_keyid,
+                    details="Attestation audited_files entry must be an object.",
+                )
             rel = str(entry.get("relative_path", ""))
-            candidate = target / rel
+            rel_path = Path(rel)
+            if not rel or rel_path.is_absolute() or ".." in rel_path.parts:
+                return VerificationResult(
+                    status=VerificationStatus.MALFORMED_ENVELOPE,
+                    keyid=matched_keyid,
+                    details=f"Unsafe relative_path in attestation manifest: '{rel}'.",
+                )
+            candidate = target / rel_path
+            try:
+                resolved_cand = candidate.resolve()
+            except OSError as exc:
+                return VerificationResult(
+                    status=VerificationStatus.MALFORMED_ENVELOPE,
+                    keyid=matched_keyid,
+                    details=f"Invalid audited file path '{rel}': {exc}",
+                )
+            if not resolved_cand.is_relative_to(target_resolved):
+                return VerificationResult(
+                    status=VerificationStatus.MALFORMED_ENVELOPE,
+                    keyid=matched_keyid,
+                    details=f"Path traversal detected in attestation manifest: '{rel}'.",
+                )
             if not candidate.is_file():
                 return VerificationResult(
                     status=VerificationStatus.CONTENT_MISMATCH,
@@ -482,7 +552,14 @@ def verify_attestation(
             ),
         )
 
-    actual_schema_hash = _compute_target_schema_hash(resolved_files)
+    try:
+        actual_schema_hash = _compute_target_schema_hash(resolved_files)
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.SCHEMA_MISMATCH,
+            keyid=matched_keyid,
+            details=f"Failed to compute target schema hash: {exc}",
+        )
     if actual_schema_hash != str(statement.get("schema_hash", "")):
         return VerificationResult(
             status=VerificationStatus.SCHEMA_MISMATCH,

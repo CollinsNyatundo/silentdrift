@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
-from silentdrift.attestation import hash_file_chunked
+from silentdrift.attestation import compute_file_manifest
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
@@ -30,8 +31,11 @@ def validate_mlflow_training_data(
 ) -> FirewallReceipt:
     """Evaluate training data, log authenticity telemetry and optional DSSE attestation to MLflow."""
     content_sha256: str | None = None
+    precomputed_manifest: tuple[str, list[dict[str, Any]]] | None = None
     if source_path is not None:
-        _, content_sha256 = hash_file_chunked(source_path)
+        manifest_sha, audited_files = compute_file_manifest([source_path])
+        precomputed_manifest = (manifest_sha, audited_files)
+        content_sha256 = str(audited_files[0]["file_sha256"])
 
     fw = SilentDriftFirewall(actor_key_prefix="mlflow-gate")
     receipt = fw.evaluate_dataframe(
@@ -59,6 +63,7 @@ def validate_mlflow_training_data(
             table_uri=str(source_path),
             snapshot_id_or_version="file",
             baseline_sha256=baseline.sha256() if baseline is not None else "",
+            precomputed_manifest=precomputed_manifest,
         )
         attestation_dict = attestation.to_dict()
 
@@ -71,18 +76,32 @@ def validate_mlflow_training_data(
             mlflow_module = None
 
     if mlflow_module is not None and mlflow_module.active_run() is not None:
-        mlflow_module.log_metric("silentdrift_authenticity_score", receipt.authenticity_score)
-        mlflow_module.log_metric("silentdrift_structural_hits", float(receipt.structural_hard_hits))
-        mlflow_module.log_metric("silentdrift_synthetic_hits", float(receipt.synthetic_signal_hits))
-        mlflow_module.set_tag("silentdrift.adjudication_tier", receipt.adjudication_tier)
-        mlflow_module.set_tag("silentdrift.receipt_id", receipt.receipt_id)
-        mlflow_module.set_tag("silentdrift.receipt_sha256", receipt.receipt_sha256)
-        mlflow_module.set_tag("silentdrift.schema_version", receipt.schema_version)
-        mlflow_module.set_tag("silentdrift.tainted", "true" if receipt.tainted else "false")
-        if baseline is not None:
-            mlflow_module.set_tag("silentdrift.baseline_sha256", baseline.sha256())
-        if attestation_dict is not None and hasattr(mlflow_module, "log_dict"):
-            mlflow_module.log_dict(attestation_dict, "silentdrift_attestation.dsse.json")
+        try:
+            mlflow_module.log_metric("silentdrift_authenticity_score", receipt.authenticity_score)
+            mlflow_module.log_metric("silentdrift_structural_hits", float(receipt.structural_hard_hits))
+            mlflow_module.log_metric("silentdrift_synthetic_hits", float(receipt.synthetic_signal_hits))
+            mlflow_module.set_tag("silentdrift.adjudication_tier", receipt.adjudication_tier)
+            mlflow_module.set_tag("silentdrift.receipt_id", receipt.receipt_id)
+            mlflow_module.set_tag("silentdrift.receipt_sha256", receipt.receipt_sha256)
+            mlflow_module.set_tag("silentdrift.schema_version", receipt.schema_version)
+            mlflow_module.set_tag("silentdrift.tainted", "true" if receipt.tainted else "false")
+            if baseline is not None:
+                mlflow_module.set_tag("silentdrift.baseline_sha256", baseline.sha256())
+            if attestation_dict is not None and hasattr(mlflow_module, "log_dict"):
+                mlflow_module.log_dict(attestation_dict, "silentdrift_attestation.dsse.json")
+        except Exception as exc:
+            warnings.warn(
+                f"SilentDrift failed to log telemetry to MLflow ({type(exc).__name__}: {exc}); "
+                "continuing firewall adjudication.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+    else:
+        warnings.warn(
+            "MLflow logging skipped (mlflow not installed or no active MLflow run).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
     if block_on_tier3 and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
         raise BatchQuarantinedError(receipt)

@@ -1,5 +1,10 @@
 """Execute Rung 1: Extract golden ledger from Sale_2019.bak and run Chaos Benchmark."""
 
+from __future__ import annotations
+
+import argparse
+import os
+import sys
 from pathlib import Path
 
 from silentdrift.bak_extractor import extract_sale_2019_bak
@@ -8,9 +13,21 @@ from silentdrift.mutator import generate_chaos_suite
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Extract golden ledger from a SQL Server .bak and run Chaos Benchmark.")
+    parser.add_argument(
+        "--bak-path",
+        type=Path,
+        default=Path(os.environ["SILENTDRIFT_BAK_PATH"]) if "SILENTDRIFT_BAK_PATH" in os.environ else None,
+        help="Path to Sale_2019.bak (or set SILENTDRIFT_BAK_PATH env var).",
+    )
+    args = parser.parse_args()
+    if args.bak_path is None or not args.bak_path.is_file():
+        print("Error: Provide --bak-path <path/to/Sale_2019.bak> or set SILENTDRIFT_BAK_PATH.", file=sys.stderr)
+        sys.exit(2)
+
     root = Path(__file__).resolve().parent.parent
     df, report = extract_sale_2019_bak(
-        r"c:\Users\COLLINS\Downloads\Sale_2019.bak",
+        args.bak_path,
         out_parquet=root / "data/golden_sales_2019.parquet",
         out_report_json=root / "benchmarks/bak_forensic_report.json",
     )

@@ -350,10 +350,13 @@ def test_delta_deletion_vectors_inline_and_on_disk_bin(tmp_path: Path) -> None:
     }
     assert decode_delta_deletion_vector(spec_inline, table_uri=tmp_path) == {3, 4, 7, 11, 18, 29}
 
-    # On-disk 'u' .bin Delta Deletion Vector (framed uint32 size + CRC + payload)
+    # On-disk 'p' .bin Delta Deletion Vector (framed uint32 size + payload + IEEE CRC32)
+    import zlib
+
     dv_blob = _encode_inline_bitmap_le([3, 7])
     bin_path = tmp_path / "deletion_vector_sample.bin"
-    bin_payload = b"\x01" + struct.pack(">I", len(dv_blob)) + dv_blob + struct.pack(">I", 0)
+    crc_val = zlib.crc32(dv_blob) & 0xFFFFFFFF
+    bin_payload = b"\x01" + struct.pack(">I", len(dv_blob)) + dv_blob + struct.pack(">I", crc_val)
     bin_path.write_bytes(bin_payload)
     disk_dv = {
         "storageType": "p",
@@ -503,7 +506,10 @@ def test_iceberg_mor_position_deletes_and_equality_metadata(tmp_path: Path) -> N
             snapshot_id=42,
         )
 
-    assert res.receipt.adjudication_tier == TIER_1_DETERMINISTIC
+    # v1.2.0: presence of un-evaluated EQUALITY_DELETES taints the receipt (TIER_2_PROBABILISTIC)
+    assert res.receipt.adjudication_tier == TIER_2_PROBABILISTIC
+    assert res.receipt.tainted is True
+    assert any("equality" in reason.lower() for reason in res.receipt.taint_reasons)
     assert res.receipt.row_count == 3
     assert res.skipped_delete_files == 2
     assert res.metadata["mor_position_delete_files"] == 1

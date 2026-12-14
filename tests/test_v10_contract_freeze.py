@@ -63,6 +63,7 @@ def test_v10_cli_exit_codes_and_policy_hash_frozen() -> None:
         benford_mad_threshold=0.015,
     ).policy_hash()
     assert h1 == h2 and len(h1) == 64
+    assert h1 == "6a2eae4618329461e9c37d529cf9f51322aecfb24996e4e47c1b8b79c3ae4156"
 
 
 def test_v10_schemas_and_enums_frozen() -> None:

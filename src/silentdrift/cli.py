@@ -1,4 +1,4 @@
-"""Command-line interface for SilentDrift (v0.5.0) with lazy optional-extra dispatch."""
+"""Command-line interface for SilentDrift (v1.2.0) with lazy optional-extra dispatch."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import polars as pl
 
 from silentdrift import __version__
-from silentdrift.attestation import compute_file_manifest, hash_file_chunked
+from silentdrift.attestation import compute_file_manifest
 from silentdrift.bak_extractor import extract_sale_2019_bak
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
 from silentdrift.firewall import (
@@ -200,7 +200,12 @@ def main(argv: list[str] | None = None) -> int:
     p_ci.add_argument("csv_path", type=str)
     p_ci.add_argument("--name", type=str, default="ci-dataset")
     p_ci.add_argument("--registry", type=Path, default=None)
-    p_ci.add_argument("--fail-on-refusal", action="store_true")
+    p_ci.add_argument(
+        "--fail-on-refusal",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Exit 2 on TIER_3_HARD_REFUSAL (default: enabled for ci-gate; pass --no-fail-on-refusal for advisory mode)",
+    )
     _add_validation_flags(p_ci)
 
     p_base = sub.add_parser("baseline", help="Create portable 1D statistical baseline bundles (baseline.json)")
@@ -399,26 +404,32 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.cmd in ("validate", "ci-gate"):
-        policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
-        if args.strict_taint and not policy.strict_taint:
-            policy = FirewallPolicy(
-                enable_benford=policy.enable_benford,
-                block_float32=policy.block_float32,
-                strict_taint=True,
-                wasserstein_threshold=policy.wasserstein_threshold,
-                psi_threshold=policy.psi_threshold,
-                tvd_threshold=policy.tvd_threshold,
-                benford_mad_threshold=policy.benford_mad_threshold,
-            )
-        baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
-        reg = PathologyRegistry.from_json(args.registry) if args.registry is not None else None
-        storage_opts = _parse_storage_options(args.storage_options)
+        try:
+            policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
+            if args.strict_taint and not policy.strict_taint:
+                policy = FirewallPolicy(
+                    enable_benford=policy.enable_benford,
+                    block_float32=policy.block_float32,
+                    strict_taint=True,
+                    wasserstein_threshold=policy.wasserstein_threshold,
+                    psi_threshold=policy.psi_threshold,
+                    tvd_threshold=policy.tvd_threshold,
+                    benford_mad_threshold=policy.benford_mad_threshold,
+                )
+            baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
+            reg = PathologyRegistry.from_json(args.registry) if args.registry is not None else None
+            storage_opts = _parse_storage_options(args.storage_options)
+        except Exception as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return EXIT_RUNTIME_ERROR
+
         raw_target = str(args.csv_path)
         remote = is_remote_uri(raw_target)
         target_obj: Path | str = raw_target if remote else Path(raw_target)
 
         try:
-            _, file_sha = hash_file_chunked(target_obj, storage_options=storage_opts)
+            manifest_sha256, audited_files = compute_file_manifest([target_obj], storage_options=storage_opts)
+            file_sha = str(audited_files[0]["file_sha256"])
         except Exception as exc:
             print(f"Input read error: {exc}", file=sys.stderr)
             return EXIT_RUNTIME_ERROR
@@ -505,8 +516,6 @@ def main(argv: list[str] | None = None) -> int:
                 custom_findings = reg.evaluate_custom_rules(df, resolved)
                 out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
 
-        manifest_sha256, _ = compute_file_manifest([target_obj], storage_options=storage_opts)
-
         sign_key = args.sign_key
         if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):
             sign_key = Path(os.environ["SILENTDRIFT_SIGNING_KEY_PATH"])
@@ -517,18 +526,23 @@ def main(argv: list[str] | None = None) -> int:
                 return EXIT_CONFIG_MISSING_EXTRA
             from silentdrift.attestation import sign_receipt_dsse
 
-            attestation = sign_receipt_dsse(
-                receipt,
-                private_key_pem=sign_key if sign_key is not None else str(sign_key_pem_env),
-                audited_paths=[target_obj],
-                schema_hash=schema_hash,
-                policy=policy,
-                engine="polars",
-                table_uri=raw_target,
-                snapshot_id_or_version="file",
-                baseline_sha256=baseline.sha256() if baseline is not None else "",
-                storage_options=storage_opts,
-            )
+            try:
+                attestation = sign_receipt_dsse(
+                    receipt,
+                    private_key_pem=sign_key if sign_key is not None else str(sign_key_pem_env),
+                    audited_paths=[target_obj],
+                    schema_hash=schema_hash,
+                    policy=policy,
+                    engine="polars",
+                    table_uri=raw_target,
+                    snapshot_id_or_version="file",
+                    baseline_sha256=baseline.sha256() if baseline is not None else "",
+                    storage_options=storage_opts,
+                    precomputed_manifest=(manifest_sha256, audited_files),
+                )
+            except Exception as exc:
+                print(f"Signing error: {exc}", file=sys.stderr)
+                return EXIT_RUNTIME_ERROR
             if args.out_attestation is not None:
                 attestation.to_json(args.out_attestation)
             out_dict["attestation"] = attestation.to_dict()
@@ -557,8 +571,9 @@ def main(argv: list[str] | None = None) -> int:
                     fh.write(f"tainted={'true' if receipt.tainted else 'false'}\n")
             gh_sum = os.getenv("GITHUB_STEP_SUMMARY")
             if gh_sum:
+                safe_name = receipt.dataset_name.replace("`", "'").replace("\r", " ").replace("\n", " ")
                 md = (
-                    f"## SilentDrift CI Gate — `{receipt.dataset_name}`\n\n"
+                    f"## SilentDrift CI Gate — `{safe_name}`\n\n"
                     f"- **Tier:** `{receipt.adjudication_tier}`\n"
                     f"- **Tainted:** `{receipt.tainted}`\n"
                     f"- **Authenticity Score:** `{receipt.authenticity_score}`\n"
@@ -624,7 +639,7 @@ def main(argv: list[str] | None = None) -> int:
         uvicorn = _require_extra("uvicorn", "server")
         if uvicorn is None or _require_extra("fastapi", "server") is None:
             return EXIT_CONFIG_MISSING_EXTRA
-        uvicorn.run("silentdrift.api.app:app", host=args.host, port=args.port, reload=False)
+        uvicorn.run("silentdrift.api.app:create_app", factory=True, host=args.host, port=args.port, reload=False)
         return EXIT_OK
 
     return EXIT_RUNTIME_ERROR

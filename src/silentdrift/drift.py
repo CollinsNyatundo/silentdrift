@@ -49,7 +49,7 @@ def evaluate_baseline_drift(
                 norm_w = 0.0
         else:
             ref_q = np.asarray(ref.quantiles, dtype=np.float64)
-            probs = np.linspace(0.0, 1.0, len(ref_q))
+            probs = (np.arange(len(ref_q), dtype=np.float64) + 0.5) / float(len(ref_q))
             cand_q = np.quantile(arr, probs)
             raw_w = float(np.mean(np.abs(cand_q - ref_q)))
             scale = max(ref.iqr, 1.4826 * ref.mad, ref.std, 1e-9)
@@ -190,9 +190,9 @@ def evaluate_benford(
             continue
 
         eligible_cols += 1
-        # Extract leading significant digit 1..9 via log10 mantissa
+        # Extract leading significant digit 1..9 via log10 mantissa with IEEE-754 rounding guard
         exponents = np.floor(np.log10(pos))
-        leading = np.floor(pos / np.power(10.0, exponents)).astype(np.int64)
+        leading = np.floor(pos / np.power(10.0, exponents) + 1e-12).astype(np.int64)
         leading = np.clip(leading, 1, 9)
         digit_counts = np.bincount(leading, minlength=10)[1:10]
         obs_freqs = digit_counts / float(len(pos))

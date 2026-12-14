@@ -147,7 +147,6 @@ def test_atomic_sqlite_v0_to_v1_migration_and_api_dto_parity(tmp_path: Path) -> 
 
 def test_dsse_ed25519_sign_verify_tamper_and_legacy_v04(tmp_path: Path) -> None:
     priv_path, pub_path = _generate_ed25519_pair(tmp_path)
-    _, wrong_pub = _generate_ed25519_pair(tmp_path / "other" if False else tmp_path)
     # Create a distinct second keypair in a subdirectory
     other_dir = tmp_path / "other_keys"
     other_dir.mkdir()
@@ -213,13 +212,16 @@ def test_dsse_ed25519_sign_verify_tamper_and_legacy_v04(tmp_path: Path) -> None:
             schema_hash=compute_schema_hash(df_str),
         )
 
-    # 6. Legacy v0.4.0 unsigned receipt verification (with allowed envelope keys)
+    # 6. Legacy v0.4.0 unsigned receipt verification (with allowed envelope keys & real target SHA-256)
+    from silentdrift.attestation import hash_file_chunked
+
+    _, current_csv_sha = hash_file_chunked(csv_path)
     legacy_base: dict[str, Any] = {
         "receipt_id": "rcpt-v04",
         "created_at_utc": "2026-01-01T00:00:00+00:00",
         "actor_key_prefix": "cli-local",
         "dataset_name": "old_ds",
-        "input_sha256": "0" * 64,
+        "input_sha256": current_csv_sha,
         "row_count": 10,
         "adjudication_tier": TIER_1_DETERMINISTIC,
         "authenticity_score": 1.0,
@@ -236,6 +238,10 @@ def test_dsse_ed25519_sign_verify_tamper_and_legacy_v04(tmp_path: Path) -> None:
 
     res_leg = verify_attestation(legacy_path, csv_path)
     assert res_leg.ok and res_leg.status == VerificationStatus.LEGACY_UNSIGNED_SHA256_VALID
+
+    # Passing public_key_pem implicitly enforces signed verification (anti-downgrade v1.2.0)
+    res_leg_downgrade = verify_attestation(legacy_path, csv_path, public_key_pem=pub_path)
+    assert not res_leg_downgrade.ok and res_leg_downgrade.status == VerificationStatus.SIGNATURE_INVALID
 
     res_leg_strict = verify_attestation(legacy_path, csv_path, require_signed=True)
     assert not res_leg_strict.ok and res_leg_strict.status == VerificationStatus.SIGNATURE_INVALID

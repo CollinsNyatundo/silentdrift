@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import uuid
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ def z85_decode(encoded: str) -> bytes:
             if ch not in _Z85_MAP:
                 raise ValueError(f"Invalid Z85 character {ch!r}.")
             val = val * 85 + _Z85_MAP[ch]
+        if val >= 2**32:
+            raise ValueError(f"Invalid Z85 block overflows uint32: {encoded[i : i + 5]!r}")
         out.extend(val.to_bytes(4, "big"))
     return bytes(out)
 
@@ -136,19 +139,35 @@ def decode_delta_deletion_vector(
     storage_type = str(dv_desc.get("storageType", ""))
     if storage_type == "i":
         payload = z85_decode(str(dv_desc.get("pathOrInlineDv", "")))
-        return decode_delta_dv_payload(payload)
+        decoded = decode_delta_dv_payload(payload)
+    else:
+        dv_path = resolve_delta_dv_path(table_uri, dv_desc)
+        assert dv_path is not None
+        offset = int(dv_desc.get("offset") or 0)
+        size_in_bytes = int(dv_desc.get("sizeInBytes") or 0)
+        if size_in_bytes <= 0:
+            raise ValueError(f"Invalid Delta Deletion Vector sizeInBytes: {size_in_bytes}")
 
-    dv_path = resolve_delta_dv_path(table_uri, dv_desc)
-    assert dv_path is not None
-    offset = int(dv_desc.get("offset") or 0)
-    size_in_bytes = int(dv_desc.get("sizeInBytes") or 0)
-    if size_in_bytes <= 0:
-        raise ValueError(f"Invalid Delta Deletion Vector sizeInBytes: {size_in_bytes}")
+        # Read 4-byte BE size prefix + payload + 4-byte BE CRC32 checksum per Delta Protocol
+        chunk = read_uri_range(dv_path, offset, size_in_bytes + 8, storage_options=storage_options)
+        if len(chunk) >= 4 + size_in_bytes and struct.unpack_from(">I", chunk, 0)[0] == size_in_bytes:
+            payload = chunk[4 : 4 + size_in_bytes]
+            if len(chunk) >= 8 + size_in_bytes:
+                expected_crc = struct.unpack_from(">I", chunk, 4 + size_in_bytes)[0]
+                actual_crc = zlib.crc32(payload) & 0xFFFFFFFF
+                if actual_crc != expected_crc:
+                    raise ValueError(
+                        f"Delta Deletion Vector CRC32 mismatch in '{dv_path}' "
+                        f"(expected {expected_crc:#010x}, computed {actual_crc:#010x})."
+                    )
+            decoded = decode_delta_dv_payload(payload)
+        else:
+            decoded = decode_delta_dv_payload(chunk[:size_in_bytes])
 
-    # Read 4-byte framing headroom in case offset points to the 4-byte BE size prefix in .bin files
-    chunk = read_uri_range(dv_path, offset, size_in_bytes + 4, storage_options=storage_options)
-    if len(chunk) >= 4 + size_in_bytes:
-        framed_len = struct.unpack_from(">I", chunk, 0)[0]
-        if framed_len == size_in_bytes:
-            return decode_delta_dv_payload(chunk[4 : 4 + size_in_bytes])
-    return decode_delta_dv_payload(chunk[:size_in_bytes])
+    expected_card = dv_desc.get("cardinality")
+    if expected_card is not None and len(decoded) != int(expected_card):
+        raise ValueError(
+            f"Delta Deletion Vector cardinality mismatch: decoded {len(decoded)} rows, "
+            f"descriptor declared {int(expected_card)}."
+        )
+    return decoded

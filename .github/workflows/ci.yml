@@ -1,5 +1,8 @@
 name: SilentDrift CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -32,7 +35,7 @@ jobs:
       - name: Run full pytest suite with branch coverage gate
         run: |
           python -m coverage run --branch --source=src/silentdrift -m pytest -v
-          python -m coverage report -m --include="src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py,src/silentdrift/lakehouse/_streaming.py,src/silentdrift/lakehouse/iceberg_gate.py,src/silentdrift/lakehouse/delta_gate.py" --fail-under=85
+          python -m coverage report -m --include="src/silentdrift/firewall.py,src/silentdrift/api/app.py,src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py,src/silentdrift/lakehouse/_streaming.py,src/silentdrift/lakehouse/iceberg_gate.py,src/silentdrift/lakehouse/delta_gate.py,src/silentdrift/lakehouse/_deletion_vectors.py,src/silentdrift/registry.py" --fail-under=85
       - name: Verify CLI entrypoint
         run: silentdrift --version
       - name: Build pure-Python wheel and sdist (Ubuntu 3.11)
