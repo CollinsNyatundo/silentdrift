@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import os
@@ -179,7 +180,7 @@ class RedisSlidingWindowRateLimiter:
         fail_open: bool = False,
     ) -> RedisSlidingWindowRateLimiter:
         try:
-            import redis as redis_lib  # type: ignore[import-not-found]
+            redis_lib: Any = importlib.import_module("redis")
         except ImportError as exc:
             raise ImportError(
                 "Missing optional dependency 'redis'. Install with: pip install \"silentdrift[redis]\""
