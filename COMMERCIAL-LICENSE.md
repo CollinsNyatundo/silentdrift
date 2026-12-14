@@ -16,9 +16,17 @@ You must purchase a Commercial License if you or your company use SilentDrift `v
 - Commercial software products, managed services, APIs, or consulting engagements.
 - Internal financial, compliance, risk, or ML data-quality operations at any commercial entity.
 
-## How to Obtain a Commercial License
+## Commercial Pricing & Self-Serve Checkout
 
-To request pricing, enterprise support, or a commercial license agreement:
+Instant self-serve checkout (powered by Polar.sh Merchant of Record, global VAT/sales tax handled automatically, automated license key issuance):
+
+| Tier | Price | Scope | Checkout |
+| :--- | :--- | :--- | :--- |
+| **Commercial Team (Monthly)** | **$149 / month** | Flat per organization, unlimited repos, CI runs, pipelines & nodes, 100% offline/air-gapped (`SD-TEAM-` license key) | [Buy Team Monthly](https://buy.polar.sh/polar_cl_UZYjzm12oVyHyBQn1vPfIjNhpFfU76qo9vpxh0MBif8) |
+| **Commercial Team (Annual)** | **$1,490 / year** *(save 2 months)* | Flat per organization, unlimited pipelines & nodes, email support (`SD-TEAM-` license key) | [Buy Team Annual](https://buy.polar.sh/polar_cl_XAkBJrLGJd1gEzBMgbEwgtFngdvWnKJNvHc9o3hDQHK) |
+| **Enterprise (Annual)** | **$4,999 / year** | All corporate affiliates/subsidiaries, next-business-day SLA, custom Pathology Registry rules, AWS KMS/Sigstore/Iceberg WAP onboarding (`SD-ENT-` license key) | [Buy Enterprise Annual](https://buy.polar.sh/polar_cl_6hWmzs9T24OYGWSuDYcZ6ypA7BFlLNdUhepGj4JZovn) |
+
+### Direct Enterprise Invoicing, Purchase Orders & Custom Agreements
 - **Email:** `cnyagakan@gmail.com` (Subject: `[SilentDrift Commercial License]`)
 - **Website:** <https://collinsnyagaka.com>
 - **Author:** Collins Nyatundo Nyagaka

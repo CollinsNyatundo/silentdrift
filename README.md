@@ -203,7 +203,11 @@ print(receipt.adjudication_tier, receipt.receipt_sha256)
 ## License & Commercial Use
 SilentDrift `v2.0.0+` is **dual-licensed**:
 - **Noncommercial Use (Free):** Governed by the [PolyForm Noncommercial License 1.0.0](LICENSE) (personal study, academic research, charities, public research, and government institutions).
-- **Commercial / Production Business Use (Paid):** Requires a **Commercial License** — see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) or email `cnyagakan@gmail.com` for commercial licensing and enterprise support.
+- **Commercial / Production Business Use (Paid):** Requires a **Commercial License** — instant self-serve checkout via Polar.sh:
+  - **Commercial Team (Monthly — $149/mo):** [Subscribe Monthly](https://buy.polar.sh/polar_cl_UZYjzm12oVyHyBQn1vPfIjNhpFfU76qo9vpxh0MBif8) *(flat per org, unlimited pipelines & nodes)*
+  - **Commercial Team (Annual — $1,490/yr, save 2 months):** [Subscribe Annually](https://buy.polar.sh/polar_cl_XAkBJrLGJd1gEzBMgbEwgtFngdvWnKJNvHc9o3hDQHK)
+  - **Enterprise (Annual — $4,999/yr, affiliate-wide + priority SLA):** [Subscribe Enterprise](https://buy.polar.sh/polar_cl_6hWmzs9T24OYGWSuDYcZ6ypA7BFlLNdUhepGj4JZovn)
+  - Or email `cnyagakan@gmail.com` for PO/invoicing and custom agreements — see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 - Prior releases (`<= v1.2.0`) remain under the MIT License.
 
 Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).
