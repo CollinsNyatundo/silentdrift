@@ -88,6 +88,8 @@ pip install "silentdrift[redis]"         # Distributed atomic Lua Redis rate lim
 pip install "silentdrift[ml]"            # 3-fold HistGradientBoosting C2ST + Spearman/Cramér's V bivariate drift
 pip install "silentdrift[sigstore]"      # Sigstore/Rekor v2 in-toto Statement/v1 transparency log signing
 pip install "silentdrift[kms]"           # AWS KMS ECDSA_SHA_256 / Ed25519 signing provider
+pip install "silentdrift[hudi]"          # Apache Hudi CoW/MoR incremental commit gate (zero-JVM hudi-rs)
+pip install "silentdrift[lance]"         # Lance incremental fragment diff gate (pylance)
 pip install "silentdrift[benchmark]"     # 5-engine chaos benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite)
 pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artifact logging
 pip install "silentdrift[all]"           # All optional runtime extras

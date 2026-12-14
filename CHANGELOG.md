@@ -2,6 +2,14 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.4.0] - 2026-12-14
+### Format-Agnostic Batch Streaming + Apache Hudi & Lance Incremental Gates
+- **Format-Agnostic `audit_batch_stream()` (`lakehouse/_streaming.py`):**
+  - Added `audit_batch_stream()` so non-Parquet Arrow `RecordBatch` / Polars `DataFrame` streams share 100% of SilentDrift's additive detectors, bounded accumulators, drift engine, and receipt hashing with zero duplicated logic.
+- **Apache Hudi & Lance Incremental Diff Gates (`hudi_gate.py`, `lance_gate.py`, `silentdrift[hudi]`, `silentdrift[lance]`):**
+  - Added `audit_lance_version()` (`silentdrift gate lance`) computing version `v` vs `v - 1` newly added fragments (`get_fragments()`) and streaming `fragment.to_batches()` without re-scanning prior versions.
+  - Added `audit_hudi_incremental()` (`silentdrift gate hudi`) consuming zero-JVM `hudi-rs` incremental Arrow `RecordBatch`es (supporting both CoW and MoR `.log.*` tables).
+
 ## [2.3.0] - 2026-12-14
 ### Enterprise Supply-Chain Cryptography (Sigstore/Rekor v2, AWS KMS & X.509 CRL)
 - **Pluggable `SigningProvider` & AWS KMS (`signing_providers.py`, `silentdrift[kms]`):**

@@ -36,12 +36,19 @@
 - [x] Live GitHub Marketplace composite Action (`CollinsNyatundo/silentdrift@v2`, `action.yml` with `v2.0.x` inputs/outputs including `tainted`, `branding:`, `ci-gate` column overrides, live `uses: ./` CI smoke test, and `release.yml` PyPI OIDC Trusted Publishing locked to `v*` tags).
 - [x] Unified 5-engine `latest_scorecard.json` leaderboard pipeline, `v2.0.x` `sample_receipts.json`, streaming Parquet/CSV ROC calibration (`scripts/run_public_roc.py`), and live GitHub Pages console (`https://collinsnyatundo.github.io/silentdrift/`).
 
-## v2.1.0 — Iceberg MoR Equality-Delete Filtering & Redis Multi-Worker Rate Limiter (Current Release)
-- [x] Bounded Iceberg v2/v3 MoR equality-delete row filtering (`_read_iceberg_equality_deletes` + streaming Polars anti-join with fail-safe tainting for unresolvable `equality_ids`).
-- [x] Atomic Lua Redis sliding-window rate limiter (`RedisSlidingWindowRateLimiter`, optional `silentdrift[redis]` extra, `SILENTDRIFT_REDIS_URL`, fail-closed by default).
+## v2.1.0 – v2.1.1 — Iceberg MoR Equality-Delete Filtering & Redis Multi-Worker Rate Limiter (Completed)
+- [x] Bounded Iceberg v2/v3 MoR equality-delete row filtering with Apache Iceberg Table Spec strict `data_seq < delete_seq` + partition scoping (`_read_iceberg_equality_deletes_scoped`) and streaming Polars anti-join.
+- [x] Atomic Lua Redis sliding-window rate limiter (`RedisSlidingWindowRateLimiter`, optional `silentdrift[redis]` extra, `SILENTDRIFT_REDIS_URL`, fail-closed by default, verified against live `redis:7-alpine`).
 
-## v2.2+ — Future Roadmap
-- [ ] Standalone `silentdrift-web` (`wasm-pack --target web`) zero-upload CSV browser scanner on `https://collinsnyagaka.com`.
-- [ ] Optional `silentdrift[ml]` 3-fold `HistGradientBoostingClassifier` C2ST + bivariate Spearman/Cramér's V drift.
-- [ ] Sigstore/Rekor transparency log submission, KMS/HSM signing providers, and CRL/OCSP key revocation.
-- [ ] Apache Hudi / Lance diff gates.
+## v2.2.0 — Optional ML Statistical Forensics (`silentdrift[ml]`) & Giant-Cell Diagnostics (Completed)
+- [x] 3-fold `HistGradientBoostingClassifier` C2ST (`<= 254` + `__OTHER__` categoricals, `permutation_importance` top drivers) + pairwise Spearman & bias-corrected Cramér's V bivariate drift (`ml_drift.py`).
+- [x] PII-scrubbed `baseline create --include-ml-sample` (`ml_sample_sha256` bound in `baseline.json`) and `OversizedQuotedCellError` + `--max-cell-bytes`.
+
+## v2.3.0 — Enterprise Supply-Chain Cryptography (Completed)
+- [x] Pluggable `SigningProvider` protocol with `LocalEd25519Provider` and `AwsKmsProvider` (`ECDSA_SHA_256` `MessageType='DIGEST'` + `ED25519_SHA_512` `<= 4096B` guard), X.509 CRL fail-closed revocation (`VerificationStatus.CERTIFICATE_REVOKED`), and Sigstore/Rekor v2 in-toto `Statement/v1` (`sigstore>=4.0.0`).
+
+## v2.4.0 — Format-Agnostic Batch Streaming + Apache Hudi & Lance Gates (Current Release)
+- [x] Format-agnostic `audit_batch_stream()` in `_streaming.py`, zero-JVM `hudi-rs` incremental commit gate (`silentdrift[hudi]`), and `pylance` incremental fragment diff gate (`silentdrift[lance]`).
+
+## Standalone Web Frontier
+- [x] Scaffolded standalone `silentdrift-web` (`D:\Projects\silentdrift-web`) 2-crate Rust/WASM workspace (`silentdrift-core-rs` + `silentdrift-wasm`) + Web Worker `File.slice()` streaming + shared `spec/detectors_v1.json` parity suite.

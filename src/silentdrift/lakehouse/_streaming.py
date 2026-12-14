@@ -1442,3 +1442,43 @@ def audit_files_streaming(
         skipped_delete_files=skipped_delete_files,
         metadata=metadata,
     )
+
+
+def audit_batch_stream(
+    batches: Any,
+    *,
+    engine: str,
+    table_uri: str,
+    snapshot_id_or_version: str,
+    policy: FirewallPolicy | None = None,
+    baseline: BaselineBundle | None = None,
+    column_mapping: ColumnMapping | None = None,
+    max_memory_mb: int = 256,
+    actor_key_prefix: str | None = None,
+    extra_metadata: dict[str, Any] | None = None,
+) -> LakehouseGateResult:
+    """Format-agnostic streaming gate for non-Parquet Arrow/Polars batch iterators (Lance, Hudi MoR, IPC)."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="silentdrift_stream_") as td:
+        shard_paths: list[Path] = []
+        for idx, raw_batch in enumerate(batches):
+            df = raw_batch if isinstance(raw_batch, pl.DataFrame) else pl.from_arrow(raw_batch)
+            if not isinstance(df, pl.DataFrame) or len(df) == 0:
+                continue
+            shard_p = Path(td) / f"batch_{idx:06d}.parquet"
+            df.write_parquet(shard_p)
+            shard_paths.append(shard_p)
+
+        return audit_files_streaming(
+            shard_paths,
+            engine=engine,
+            table_uri=table_uri,
+            snapshot_id_or_version=snapshot_id_or_version,
+            policy=policy,
+            baseline=baseline,
+            max_memory_mb=max_memory_mb,
+            column_mapping=column_mapping,
+            actor_key_prefix=actor_key_prefix,
+            extra_metadata=extra_metadata,
+        )

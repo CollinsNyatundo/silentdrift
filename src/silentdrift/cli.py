@@ -258,6 +258,17 @@ def main(argv: list[str] | None = None) -> int:
     p_gate_delta.add_argument("--version", type=int, required=True)
     _add_validation_flags(p_gate_delta, default_max_memory_mb=1024)
 
+    p_gate_lance = gate_sub.add_parser("lance", help="Audit Lance incremental version fragments")
+    p_gate_lance.add_argument("table_uri", type=str)
+    p_gate_lance.add_argument("--version", type=int, default=None)
+    _add_validation_flags(p_gate_lance, default_max_memory_mb=1024)
+
+    p_gate_hudi = gate_sub.add_parser("hudi", help="Audit Apache Hudi CoW/MoR incremental commits (zero-JVM hudi-rs)")
+    p_gate_hudi.add_argument("table_uri", type=str)
+    p_gate_hudi.add_argument("--start-timestamp", type=str, default=None)
+    p_gate_hudi.add_argument("--end-timestamp", type=str, default=None)
+    _add_validation_flags(p_gate_hudi, default_max_memory_mb=1024)
+
     p_pk = sub.add_parser("recover-keys", help="Run 3-tier formal primary-key recovery on DDMMYY-corrupted CSV")
     p_pk.add_argument("csv_path", type=Path)
     p_pk.add_argument("--id-col", type=str, default="Order_ID")
@@ -407,6 +418,30 @@ def main(argv: list[str] | None = None) -> int:
                 sign_key_pem=resolved_sign_key,
                 max_memory_mb=args.max_memory_mb,
                 storage_options=storage_opts,
+            )
+        elif args.gate_cmd == "lance":
+            if _require_extra("lance", "lance") is None or _require_extra("pyarrow", "lance") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            from silentdrift.lakehouse.lance_gate import audit_lance_version
+
+            gate_res = audit_lance_version(
+                args.table_uri,
+                version=args.version,
+                policy=policy,
+                baseline=baseline,
+                max_memory_mb=args.max_memory_mb,
+            )
+        elif args.gate_cmd == "hudi":
+            if _require_extra("hudi", "hudi") is None or _require_extra("pyarrow", "hudi") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            from silentdrift.lakehouse.hudi_gate import audit_hudi_incremental
+
+            gate_res = audit_hudi_incremental(
+                args.table_uri,
+                start_timestamp=args.start_timestamp,
+                end_timestamp=args.end_timestamp,
+                policy=policy,
+                baseline=baseline,
             )
         else:
             return EXIT_RUNTIME_ERROR
