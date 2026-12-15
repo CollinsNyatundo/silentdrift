@@ -1,9 +1,9 @@
 # 3. App Flow — SilentDrift
 
 ## Entry Points
-1. **CLI (`silentdrift`)**: Engineers run `extract`, `benchmark`, or `validate` from terminal / CI pipelines.
-2. **FastAPI Sidecar (`http://localhost:8000`)**: Pipelines (`dlt`, Airflow, webhooks) send `POST /v1/validate` with `X-API-Key`.
-3. **Web Compliance & Leaderboard UI (`web/`)**: Hiring managers, data engineers, and auditors open the dashboard to inspect the live cross-engine silent-corruption matrix, pathology diagnostics, and interactive quarantine receipts.
+1. **CLI (`silentdrift`)**: Engineers run `extract`, `benchmark`, `validate`, `ci-gate`, `baseline`, `verify-attestation`, `gate` (`iceberg`/`delta`/`hudi`/`lance`), `recover-keys`, `registry`, `create-key`, or `serve` from terminal / CI pipelines.
+2. **FastAPI Sidecar (`http://localhost:8000`)**: Pipelines (`dlt`, Airflow, webhooks) call `POST /v1/validate`, `POST /v1/validate/json`, `GET /v1/receipts/{receipt_id}`, `GET /v1/benchmark/latest`, `GET /metrics` (all authenticated via `X-API-Key`), or `GET /v1/health` (public).
+3. **Web Compliance & Leaderboard UI (`web/`)**: Hiring managers, data engineers, and auditors open the dashboard (`https://collinsnyatundo.github.io/silentdrift/`) to inspect the live 5-engine silent-corruption matrix, pathology diagnostics, and interactive quarantine receipts.
 
 ---
 
@@ -12,7 +12,7 @@
 | Screen / View | Purpose | Required Data |
 | :--- | :--- | :--- |
 | **Overview & Executive ROI Banner** | Surfaces dollar-impact framing (31× partition fanout, float32 drift bps, synthetic training risk) and headline engine pass/fail rates. | `latest_scorecard.json` summary metrics |
-| **Cross-Engine Chaos Matrix** | Side-by-side comparison of `DuckDB`, `Polars`, and `Pandas` across all 5 `Sale_2019.bak` pathologies showing Silent Acceptance vs. Loud Refusal, row loss, and currency drift. | `latest_scorecard.json` engine matrix |
+| **Cross-Engine Chaos Matrix** | Side-by-side comparison of `DuckDB`, `Polars`, `Pandas`, `DataFusion`, and `SQLite` across all 5 `Sale_2019.bak` pathologies showing Silent Acceptance vs. Loud Refusal, row loss, and currency drift. | `latest_scorecard.json` engine matrix |
 | **Forensic Autopsy (`Sale_2019.bak`)** | Interactive breakdown of the 5 real-world binary/schema bugs and 4 synthetic-data fingerprints uncovered in the 30.49 MB `.bak` file. | `bak_forensic_report.json` |
 | **Evidential Receipt Inspector** | Lets users inspect a sample Tier-1, Tier-2, or Tier-3 SHA-256 quarantine receipt (detector z-scores, entropy, p-values, offending row counts) or submit a CSV to a connected local FastAPI sidecar. | Sample receipts JSON / live `POST /v1/validate` |
 
@@ -24,7 +24,7 @@
 `Terminal` → `silentdrift benchmark --golden data/golden_sales_2019.parquet` → `[Mutate 5 pathologies]` → `[Execute DuckDB, Polars, Pandas]` → `[Compute Decimal Drift & Partition Fanout]` → `Write benchmarks/latest_scorecard.json + stdout summary`
 
 ### Journey 2: Pre-Ingestion API Validation (Pipeline → Sidecar)
-`Pipeline Client` → `POST /v1/validate` (with `X-API-Key` + CSV file) →
+`Pipeline Client` → `POST /v1/validate` (CSV multipart) or `POST /v1/validate/json` (JSON batch, `extra="forbid"`) with `X-API-Key` →
 - **Trigger:** Multipart file upload (`<= 10 MB`).
 - **Validation:** Verify `X-API-Key` (SHA-256 constant-time), scope `validate:write`, rate limit, content-type/UTF-8 integrity, required columns.
 - **Loading State:** Async streaming parse in worker threadpool (`run_in_threadpool`).
