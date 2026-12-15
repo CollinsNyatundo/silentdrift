@@ -75,20 +75,28 @@ def validate_mlflow_training_data(
         except ImportError:
             mlflow_module = None
 
-    if mlflow_module is not None and mlflow_module.active_run() is not None:
+    if mlflow_module is not None:
         try:
-            mlflow_module.log_metric("silentdrift_authenticity_score", receipt.authenticity_score)
-            mlflow_module.log_metric("silentdrift_structural_hits", float(receipt.structural_hard_hits))
-            mlflow_module.log_metric("silentdrift_synthetic_hits", float(receipt.synthetic_signal_hits))
-            mlflow_module.set_tag("silentdrift.adjudication_tier", receipt.adjudication_tier)
-            mlflow_module.set_tag("silentdrift.receipt_id", receipt.receipt_id)
-            mlflow_module.set_tag("silentdrift.receipt_sha256", receipt.receipt_sha256)
-            mlflow_module.set_tag("silentdrift.schema_version", receipt.schema_version)
-            mlflow_module.set_tag("silentdrift.tainted", "true" if receipt.tainted else "false")
-            if baseline is not None:
-                mlflow_module.set_tag("silentdrift.baseline_sha256", baseline.sha256())
-            if attestation_dict is not None and hasattr(mlflow_module, "log_dict"):
-                mlflow_module.log_dict(attestation_dict, "silentdrift_attestation.dsse.json")
+            active = mlflow_module.active_run()
+            if active is not None:
+                mlflow_module.log_metric("silentdrift_authenticity_score", receipt.authenticity_score)
+                mlflow_module.log_metric("silentdrift_structural_hits", float(receipt.structural_hard_hits))
+                mlflow_module.log_metric("silentdrift_synthetic_hits", float(receipt.synthetic_signal_hits))
+                mlflow_module.set_tag("silentdrift.adjudication_tier", receipt.adjudication_tier)
+                mlflow_module.set_tag("silentdrift.receipt_id", receipt.receipt_id)
+                mlflow_module.set_tag("silentdrift.receipt_sha256", receipt.receipt_sha256)
+                mlflow_module.set_tag("silentdrift.schema_version", receipt.schema_version)
+                mlflow_module.set_tag("silentdrift.tainted", "true" if receipt.tainted else "false")
+                if baseline is not None:
+                    mlflow_module.set_tag("silentdrift.baseline_sha256", baseline.sha256())
+                if attestation_dict is not None and hasattr(mlflow_module, "log_dict"):
+                    mlflow_module.log_dict(attestation_dict, "silentdrift_attestation.dsse.json")
+            else:
+                warnings.warn(
+                    "MLflow logging skipped (mlflow not installed or no active MLflow run).",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
         except Exception as exc:
             warnings.warn(
                 f"SilentDrift failed to log telemetry to MLflow ({type(exc).__name__}: {exc}); "

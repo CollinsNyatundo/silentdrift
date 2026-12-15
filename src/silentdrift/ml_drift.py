@@ -41,7 +41,7 @@ def _bias_corrected_cramers_v(x: np.ndarray, y: np.ndarray, chi2_contingency: An
         return 0.0
     ux, ix = np.unique(xv, return_inverse=True)
     uy, iy = np.unique(yv, return_inverse=True)
-    if len(ux) < 2 or len(uy) < 2:
+    if len(ux) < 2 or len(uy) < 2 or len(ux) >= n or len(uy) >= n:
         return 0.0
     table = np.zeros((len(ux), len(uy)), dtype=np.int64)
     np.add.at(table, (ix, iy), 1)
@@ -92,6 +92,8 @@ def evaluate_ml_drift(
         and c not in excluded
         and not is_nested_or_binary_dtype(baseline_df.schema[c])
         and not is_nested_or_binary_dtype(candidate_df.schema[c])
+        and not isinstance(baseline_df.schema[c], pl.Duration)
+        and not isinstance(candidate_df.schema[c], pl.Duration)
     ]
 
     if not shared_cols or len(baseline_df) < 30 or len(candidate_df) < 30:
@@ -118,12 +120,13 @@ def evaluate_ml_drift(
             ),
         ]
 
+    eff_max_rows = max(int(max_rows), 30)
     b_sub = baseline_df.select(shared_cols)
     c_sub = candidate_df.select(shared_cols)
-    if len(b_sub) > max_rows:
-        b_sub = b_sub.sample(n=max_rows, seed=seed, shuffle=True)
-    if len(c_sub) > max_rows:
-        c_sub = c_sub.sample(n=max_rows, seed=seed, shuffle=True)
+    if len(b_sub) > eff_max_rows:
+        b_sub = b_sub.sample(n=eff_max_rows, seed=seed, shuffle=True)
+    if len(c_sub) > eff_max_rows:
+        c_sub = c_sub.sample(n=eff_max_rows, seed=seed, shuffle=True)
 
     num_cols: list[str] = []
     cat_cols: list[str] = []
@@ -142,12 +145,22 @@ def evaluate_ml_drift(
 
     for col in num_cols:
         b_vals = (
-            b_sub[col].cast(pl.String).str.replace_all(",", "").cast(pl.Float64, strict=False).to_numpy()
+            b_sub[col]
+            .cast(pl.String)
+            .str.strip_chars()
+            .str.replace_all(",", "")
+            .cast(pl.Float64, strict=False)
+            .to_numpy()
             if not b_sub[col].dtype.is_numeric()
             else b_sub[col].cast(pl.Float64).to_numpy()
         )
         c_vals = (
-            c_sub[col].cast(pl.String).str.replace_all(",", "").cast(pl.Float64, strict=False).to_numpy()
+            c_sub[col]
+            .cast(pl.String)
+            .str.strip_chars()
+            .str.replace_all(",", "")
+            .cast(pl.Float64, strict=False)
+            .to_numpy()
             if not c_sub[col].dtype.is_numeric()
             else c_sub[col].cast(pl.Float64).to_numpy()
         )
@@ -239,6 +252,10 @@ def evaluate_ml_drift(
                 mc = np.isfinite(c_mat[:, i]) & np.isfinite(c_mat[:, j])
                 if int(mb.sum()) < 20 or int(mc.sum()) < 20:
                     continue
+                if float(np.ptp(b_mat[mb, i])) == 0.0 or float(np.ptp(b_mat[mb, j])) == 0.0:
+                    continue
+                if float(np.ptp(c_mat[mc, i])) == 0.0 or float(np.ptp(c_mat[mc, j])) == 0.0:
+                    continue
                 rb = float(scipy_stats.spearmanr(b_mat[mb, i], b_mat[mb, j]).statistic)
                 rc = float(scipy_stats.spearmanr(c_mat[mc, i], c_mat[mc, j]).statistic)
                 if np.isfinite(rb) and np.isfinite(rc):
@@ -249,8 +266,22 @@ def evaluate_ml_drift(
 
     capped_cat = cat_cols[:16]
     if len(capped_cat) >= 2:
-        b_cats = {c: np.array(b_sub[c].cast(pl.String).fill_null("__MISSING__").to_list(), dtype=object) for c in capped_cat}
-        c_cats = {c: np.array(c_sub[c].cast(pl.String).fill_null("__MISSING__").to_list(), dtype=object) for c in capped_cat}
+        b_cats: dict[str, np.ndarray] = {}
+        c_cats: dict[str, np.ndarray] = {}
+        for c in capped_cat:
+            b_list = b_sub[c].cast(pl.String).fill_null("__MISSING__").to_list()
+            c_list = c_sub[c].cast(pl.String).fill_null("__MISSING__").to_list()
+            non_missing = [v for v in b_list if v != "__MISSING__"]
+            top_set: set[str] = set()
+            if non_missing:
+                vc = pl.Series("__val__", non_missing).value_counts(sort=True, name="__cnt__")
+                top_set = set(vc["__val__"].head(MAX_CATEGORICAL_CARDINALITY - 1).to_list())
+            b_cats[c] = np.array(
+                [v if (v == "__MISSING__" or v in top_set) else "__OTHER__" for v in b_list], dtype=object
+            )
+            c_cats[c] = np.array(
+                [v if (v == "__MISSING__" or v in top_set) else "__OTHER__" for v in c_list], dtype=object
+            )
         for i in range(len(capped_cat)):
             for j in range(i + 1, len(capped_cat)):
                 vb = _bias_corrected_cramers_v(b_cats[capped_cat[i]], b_cats[capped_cat[j]], scipy_stats.chi2_contingency)

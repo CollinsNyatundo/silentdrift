@@ -62,7 +62,7 @@
     </nav>
 
     <section id="tab-matrix" class="tab-panel active">
-      <h2>Cross-Engine Silent-Corruption Chaos Matrix (185,950-Row Empirical Suite)</h2>
+      <h2 id="matrix-heading">Cross-Engine Silent-Corruption Chaos Matrix (Empirical Suite)</h2>
       <div style="overflow-x:auto;">
         <table>
           <thead id="matrix-head">
@@ -138,6 +138,13 @@
       ]);
 
       const engines = Object.keys(sc.engine_summary);
+      const matrixHeading = document.getElementById("matrix-heading");
+      if (matrixHeading && sc.ground_truth && typeof sc.ground_truth.clean_rows === "number") {
+        matrixHeading.textContent =
+          "Cross-Engine Silent-Corruption Chaos Matrix (" +
+          sc.ground_truth.clean_rows.toLocaleString() +
+          "-Row Empirical Suite)";
+      }
 
       // 1. KPI Strip (dynamic across all engines in leaderboard)
       const kpis = [

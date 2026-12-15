@@ -8,7 +8,9 @@ import zlib
 from pathlib import Path
 from typing import Any
 
-from silentdrift.lakehouse._uris import join_uri, read_uri_range
+from silentdrift.lakehouse._uris import is_remote_uri, join_uri, normalize_target, read_uri_range
+
+_MAX_DV_BYTES = 64 * 1024 * 1024  # 64 MiB hard ceiling on single Deletion Vector payload
 
 _Z85_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#"
 _Z85_MAP = {ch: idx for idx, ch in enumerate(_Z85_ALPHABET)}
@@ -41,17 +43,35 @@ def resolve_delta_dv_path(table_uri: str | Path, dv_desc: dict[str, Any]) -> str
     raw_ref = str(dv_desc.get("pathOrInlineDv", ""))
     if storage_type == "i":
         return None
+    norm_table = normalize_target(table_uri)
     if storage_type == "p":
-        return raw_ref
-    if storage_type == "u":
+        resolved_ref = raw_ref
+    elif storage_type == "u":
         if len(raw_ref) < 20:
             raise ValueError(f"Delta 'u' deletionVector descriptor shorter than 20 Z85 UUID chars: {raw_ref!r}")
         prefix = raw_ref[:-20]
         uuid_b85 = raw_ref[-20:]
         uid = uuid.UUID(bytes=z85_decode(uuid_b85))
         rel = f"{prefix}/deletion_vector_{uid}.bin" if prefix else f"deletion_vector_{uid}.bin"
-        return join_uri(table_uri, rel)
-    raise ValueError(f"Unsupported Delta DeletionVector storageType: {storage_type!r}")
+        resolved_ref = join_uri(table_uri, rel)
+    else:
+        raise ValueError(f"Unsupported Delta DeletionVector storageType: {storage_type!r}")
+
+    if isinstance(norm_table, Path):
+        if is_remote_uri(resolved_ref):
+            raise ValueError(
+                f"Delta Deletion Vector path '{resolved_ref}' uses a remote URI inside a local table '{table_uri}'."
+            )
+        norm_dv = normalize_target(resolved_ref)
+        assert isinstance(norm_dv, Path)
+        table_root = norm_table.resolve()
+        dv_resolved = norm_dv.resolve()
+        if not dv_resolved.is_relative_to(table_root):
+            raise ValueError(
+                f"Delta Deletion Vector path '{resolved_ref}' escapes local table root '{table_root}'."
+            )
+        return str(dv_resolved)
+    return resolved_ref
 
 
 def _decode_roaring32(buf: bytes, pos: int, *, high32: int = 0) -> tuple[set[int], int]:
@@ -88,6 +108,10 @@ def _decode_roaring32(buf: bytes, pos: int, *, high32: int = 0) -> tuple[set[int
             for _ in range(n_runs):
                 st_val, ln_m1 = struct.unpack_from("<HH", buf, pos)
                 pos += 4
+                if st_val + ln_m1 > 0xFFFF:
+                    raise ValueError(
+                        f"Roaring32 run overflows 16-bit container (start={st_val}, len_m1={ln_m1})."
+                    )
                 for v in range(st_val, st_val + ln_m1 + 1):
                     out.add(prefix | v)
         elif card <= 4096:
@@ -145,21 +169,29 @@ def decode_delta_deletion_vector(
         assert dv_path is not None
         offset = int(dv_desc.get("offset") or 0)
         size_in_bytes = int(dv_desc.get("sizeInBytes") or 0)
-        if size_in_bytes <= 0:
-            raise ValueError(f"Invalid Delta Deletion Vector sizeInBytes: {size_in_bytes}")
+        if offset < 0:
+            raise ValueError(f"Invalid negative Delta Deletion Vector offset: {offset}")
+        if size_in_bytes <= 0 or size_in_bytes > _MAX_DV_BYTES:
+            raise ValueError(
+                f"Invalid Delta Deletion Vector sizeInBytes: {size_in_bytes} (max {_MAX_DV_BYTES})"
+            )
 
         # Read 4-byte BE size prefix + payload + 4-byte BE CRC32 checksum per Delta Protocol
         chunk = read_uri_range(dv_path, offset, size_in_bytes + 8, storage_options=storage_options)
         if len(chunk) >= 4 + size_in_bytes and struct.unpack_from(">I", chunk, 0)[0] == size_in_bytes:
+            if len(chunk) < 8 + size_in_bytes:
+                raise ValueError(
+                    f"Truncated Delta Deletion Vector CRC32 footer in '{dv_path}' "
+                    f"(expected {8 + size_in_bytes} bytes, got {len(chunk)})."
+                )
             payload = chunk[4 : 4 + size_in_bytes]
-            if len(chunk) >= 8 + size_in_bytes:
-                expected_crc = struct.unpack_from(">I", chunk, 4 + size_in_bytes)[0]
-                actual_crc = zlib.crc32(payload) & 0xFFFFFFFF
-                if actual_crc != expected_crc:
-                    raise ValueError(
-                        f"Delta Deletion Vector CRC32 mismatch in '{dv_path}' "
-                        f"(expected {expected_crc:#010x}, computed {actual_crc:#010x})."
-                    )
+            expected_crc = struct.unpack_from(">I", chunk, 4 + size_in_bytes)[0]
+            actual_crc = zlib.crc32(payload) & 0xFFFFFFFF
+            if actual_crc != expected_crc:
+                raise ValueError(
+                    f"Delta Deletion Vector CRC32 mismatch in '{dv_path}' "
+                    f"(expected {expected_crc:#010x}, computed {actual_crc:#010x})."
+                )
             decoded = decode_delta_dv_payload(payload)
         else:
             decoded = decode_delta_dv_payload(chunk[:size_in_bytes])

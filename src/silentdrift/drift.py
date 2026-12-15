@@ -101,9 +101,9 @@ def evaluate_baseline_drift(
         if total == 0:
             continue
 
-        vc = non_null.value_counts()
+        vc = non_null.alias("__val__").value_counts(name="__cnt__")
         cand_counts = {
-            str(k): int(v) for k, v in zip(vc[col].to_list(), vc["count"].to_list())
+            str(k): int(v) for k, v in zip(vc["__val__"].to_list(), vc["__cnt__"].to_list())
         }
         known_keys = list(ref_cat.top_k_freqs.keys())
         known_covered = sum(cand_counts.get(k, 0) for k in known_keys)

@@ -26,10 +26,13 @@ def audit_hudi_incremental(
     end_timestamp: str | None = None,
     policy: FirewallPolicy | None = None,
     baseline: BaselineBundle | None = None,
+    max_memory_mb: int = 1024,
     column_mapping: ColumnMapping | None = None,
     hudi_module: Any | None = None,
 ) -> LakehouseGateResult:
     """Audit incremental Arrow RecordBatches from an Apache Hudi CoW/MoR table via hudi-rs."""
+    if start_timestamp is None and end_timestamp is not None:
+        raise ValueError("end_timestamp requires start_timestamp.")
     hudi_mod = hudi_module
     if hudi_mod is None:
         try:
@@ -54,6 +57,7 @@ def audit_hudi_incremental(
         snapshot_id_or_version=ver_label,
         policy=policy,
         baseline=baseline,
+        max_memory_mb=max_memory_mb,
         column_mapping=column_mapping,
         extra_metadata={
             "hudi_start_timestamp": start_timestamp,

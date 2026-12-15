@@ -72,6 +72,7 @@ def _load_dataset_frame(
     encoding: str = "utf8",
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
+    max_cell_bytes: int | None = None,
 ) -> pl.DataFrame:
     target_str = str(path)
     if target_str.lower().split("?")[0].endswith(".parquet"):
@@ -84,10 +85,11 @@ def _load_dataset_frame(
             encoding=encoding,
             comment_prefix=comment_prefix,
             storage_options=storage_options,
+            max_cell_bytes=max_cell_bytes,
         )
     )
     if chunks:
-        return chunks[0] if len(chunks) == 1 else pl.concat(chunks, how="vertical_relaxed")
+        return chunks[0] if len(chunks) == 1 else pl.concat(chunks, how="diagonal_relaxed")
     return pl.DataFrame()
 
 
@@ -420,6 +422,13 @@ def main(argv: list[str] | None = None) -> int:
                 storage_options=storage_opts,
             )
         elif args.gate_cmd == "lance":
+            if resolved_sign_key is not None or args.out_attestation is not None:
+                print(
+                    "Configuration error: --sign-key / --out-attestation is not supported on 'gate lance' "
+                    "(ephemeral batch streams cannot be bound to persistent file manifests).",
+                    file=sys.stderr,
+                )
+                return EXIT_RUNTIME_ERROR
             if _require_extra("lance", "lance") is None or _require_extra("pyarrow", "lance") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
             from silentdrift.lakehouse.lance_gate import audit_lance_version
@@ -432,6 +441,13 @@ def main(argv: list[str] | None = None) -> int:
                 max_memory_mb=args.max_memory_mb,
             )
         elif args.gate_cmd == "hudi":
+            if resolved_sign_key is not None or args.out_attestation is not None:
+                print(
+                    "Configuration error: --sign-key / --out-attestation is not supported on 'gate hudi' "
+                    "(ephemeral batch streams cannot be bound to persistent file manifests).",
+                    file=sys.stderr,
+                )
+                return EXIT_RUNTIME_ERROR
             if _require_extra("hudi", "hudi") is None or _require_extra("pyarrow", "hudi") is None:
                 return EXIT_CONFIG_MISSING_EXTRA
             from silentdrift.lakehouse.hudi_gate import audit_hudi_incremental
@@ -442,6 +458,7 @@ def main(argv: list[str] | None = None) -> int:
                 end_timestamp=args.end_timestamp,
                 policy=policy,
                 baseline=baseline,
+                max_memory_mb=args.max_memory_mb,
             )
         else:
             return EXIT_RUNTIME_ERROR
@@ -516,6 +533,27 @@ def main(argv: list[str] | None = None) -> int:
             or Path(raw_target).stat().st_size >= AUTO_STREAM_FILE_BYTES
         )
 
+        ml_base_df: pl.DataFrame | None = None
+        if args.ml_baseline is not None:
+            if _require_extra("sklearn", "ml") is None or _require_extra("scipy", "ml") is None:
+                return EXIT_CONFIG_MISSING_EXTRA
+            import hashlib
+
+            try:
+                ml_bytes = args.ml_baseline.read_bytes()
+                if baseline is not None and baseline.ml_sample_sha256:
+                    actual_sha = hashlib.sha256(ml_bytes).hexdigest()
+                    if actual_sha != baseline.ml_sample_sha256:
+                        print(
+                            "Configuration error: --ml-baseline SHA-256 mismatch with baseline.json.",
+                            file=sys.stderr,
+                        )
+                        return EXIT_RUNTIME_ERROR
+                ml_base_df = pl.read_parquet(args.ml_baseline)
+            except (OSError, ValueError, pl.exceptions.PolarsError) as exc:
+                print(f"Configuration error reading --ml-baseline: {exc}", file=sys.stderr)
+                return EXIT_RUNTIME_ERROR
+
         if should_stream:
             budget_mb = int(args.max_memory_mb) if args.max_memory_mb is not None else 256
             try:
@@ -538,6 +576,7 @@ def main(argv: list[str] | None = None) -> int:
                     encoding=args.encoding,
                     comment_prefix=args.comment_prefix,
                     max_cell_bytes=args.max_cell_bytes,
+                    ml_baseline_df=ml_base_df,
                 )
             except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
                 print(f"Validation/streaming error: {exc}", file=sys.stderr)
@@ -547,6 +586,8 @@ def main(argv: list[str] | None = None) -> int:
             out_dict = receipt.to_dict()
             if "registry_findings" in gate_res.metadata:
                 out_dict["registry_findings"] = gate_res.metadata["registry_findings"]
+            if "ml_findings" in gate_res.metadata:
+                out_dict["ml_findings"] = gate_res.metadata["ml_findings"]
         else:
             try:
                 df = _load_dataset_frame(
@@ -555,8 +596,9 @@ def main(argv: list[str] | None = None) -> int:
                     encoding=args.encoding,
                     comment_prefix=args.comment_prefix,
                     storage_options=storage_opts,
+                    max_cell_bytes=args.max_cell_bytes,
                 )
-            except (ValueError, pl.exceptions.ComputeError) as exc:
+            except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
                 print(f"CSV/Parquet parse error: {exc}", file=sys.stderr)
                 return EXIT_RUNTIME_ERROR
             schema_hash = compute_schema_hash(df)
@@ -571,32 +613,66 @@ def main(argv: list[str] | None = None) -> int:
                 policy=policy,
                 baseline=baseline,
             )
-            out_dict = receipt.to_dict()
+            registry_findings_dicts: list[dict[str, Any]] | None = None
             if reg is not None:
                 resolved = resolve_columns(df, mapping)
                 custom_findings = reg.evaluate_custom_rules(df, resolved)
-                out_dict["registry_findings"] = [f.__dict__ for f in custom_findings]
-            if args.ml_baseline is not None:
-                if _require_extra("sklearn", "ml") is None or _require_extra("scipy", "ml") is None:
-                    return EXIT_CONFIG_MISSING_EXTRA
-                import hashlib
+                registry_findings_dicts = [f.__dict__ for f in custom_findings]
+            ml_findings_dicts: list[dict[str, Any]] | None = None
+            if ml_base_df is not None:
+                from dataclasses import asdict, replace
 
+                from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, _compute_receipt_hash
                 from silentdrift.ml_drift import evaluate_ml_drift
 
-                ml_bytes = args.ml_baseline.read_bytes()
-                if baseline is not None and baseline.ml_sample_sha256:
-                    actual_sha = hashlib.sha256(ml_bytes).hexdigest()
-                    if actual_sha != baseline.ml_sample_sha256:
-                        print("Configuration error: --ml-baseline SHA-256 mismatch with baseline.json.", file=sys.stderr)
-                        return EXIT_RUNTIME_ERROR
-                ml_base_df = pl.read_parquet(args.ml_baseline)
                 ml_findings = evaluate_ml_drift(ml_base_df, df, column_mapping=mapping)
-                out_dict["ml_findings"] = [f.__dict__ for f in ml_findings]
-                if any(f.triggered for f in ml_findings):
-                    out_dict["tainted"] = True
-                    out_dict.setdefault("taint_reasons", []).extend(
-                        f"{f.detector}: {f.summary}" for f in ml_findings if f.triggered
+                ml_findings_dicts = [f.__dict__ for f in ml_findings]
+                ml_triggered = [f for f in ml_findings if f.triggered]
+                if ml_triggered:
+                    new_findings = [*receipt.findings, *ml_findings]
+                    new_taint_reasons = [
+                        *receipt.taint_reasons,
+                        *(f"{f.detector}: {f.summary}" for f in ml_triggered),
+                    ]
+                    new_tier = receipt.adjudication_tier
+                    if policy.strict_taint:
+                        new_tier = TIER_3_HARD_REFUSAL
+                    elif new_tier == TIER_1_DETERMINISTIC:
+                        new_tier = TIER_2_PROBABILISTIC
+                    new_synth_hits = receipt.synthetic_signal_hits + len(ml_triggered)
+                    new_score = round(max(0.0, receipt.authenticity_score - (len(ml_triggered) * 0.10)), 4)
+                    payload_for_hash: dict[str, Any] = {
+                        "schema_version": receipt.schema_version,
+                        "receipt_id": receipt.receipt_id,
+                        "created_at_utc": receipt.created_at_utc,
+                        "actor_key_prefix": receipt.actor_key_prefix,
+                        "dataset_name": receipt.dataset_name,
+                        "input_sha256": receipt.input_sha256,
+                        "row_count": receipt.row_count,
+                        "adjudication_tier": new_tier,
+                        "authenticity_score": new_score,
+                        "structural_hard_hits": receipt.structural_hard_hits,
+                        "synthetic_signal_hits": new_synth_hits,
+                        "tainted": True,
+                        "taint_reasons": new_taint_reasons,
+                        "resolved_columns": receipt.resolved_columns,
+                        "findings": [asdict(f) for f in new_findings],
+                    }
+                    receipt = replace(
+                        receipt,
+                        adjudication_tier=new_tier,
+                        authenticity_score=new_score,
+                        synthetic_signal_hits=new_synth_hits,
+                        findings=new_findings,
+                        tainted=True,
+                        taint_reasons=new_taint_reasons,
+                        receipt_sha256=_compute_receipt_hash(payload_for_hash),
                     )
+            out_dict = receipt.to_dict()
+            if registry_findings_dicts is not None:
+                out_dict["registry_findings"] = registry_findings_dicts
+            if ml_findings_dicts is not None:
+                out_dict["ml_findings"] = ml_findings_dicts
 
         sign_key = args.sign_key
         if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):

@@ -2,6 +2,21 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.4.1] - 2026-12-15
+### Full-Codebase Security, Streaming, Crypto & Lakehouse Hardening (55 Bug Fixes)
+- **Cryptographic & X.509 Hardening (`attestation.py`):**
+  - Updated `sign_receipt_sigstore()` to `sigstore-python` 4.x (`ClientTrustConfig.production()`, `SigningContext.from_trust_config(...)`, `IdentityToken`).
+  - Hardened `verify_sigstore_bundle()` to verify files & directories via chunked SHA-256, reject missing/escaping targets, validate subject/predicate schemas, and verify `schema_hash`.
+  - Bound `leaf_cert.public_key()` SPKI DER bytes to `--public-key`, enforced fail-closed CRL verification (`crl_path` without cert, issuer match, validity windows, optional `nextUpdate`, CA signature via `ca_cert_pem`), locked ECDSA to `SECP256R1`, and blocked unsigned legacy downgrade when `cert_pem`/`crl_path` is provided.
+- **SSRF & Lakehouse Containment (`_uris.py`, `_deletion_vectors.py`, `delta_gate.py`, `iceberg_gate.py`, `lance_gate.py`, `hudi_gate.py`):**
+  - Hardened `_validate_http_uri_safe()` to `not ip_obj.is_global or ip_obj.is_multicast` (blocking CGNAT, Alibaba IMDS, multicast, `0.0.0.0`), disabled HTTP 3xx redirects (`allow_redirects=False`), and wrapped `fsspec.open()` inside `try/except ImportError` for PyArrow FS fallback.
+  - Enforced local table-root containment on Delta Deletion Vectors and Delta commit logs, rejected 16-bit Roaring32 run overflows, negative offsets, and truncated CRC32 footers, and cleared stale positions on empty-DV re-`add`.
+  - Enforced aggregate Iceberg position-delete memory caps, closed `ParquetFile` handles in `finally`, included equality-delete key columns in Parquet projection, detected in-place Lance fragment updates (`data_files` + `deletion_file`), and validated Hudi `end_timestamp` requires `start_timestamp`.
+- **CLI, Streaming, ML Drift & Core Firewall (`cli.py`, `_streaming.py`, `ml_drift.py`, `baseline.py`, `firewall.py`, `drift.py`, `pk_recovery.py`, `bak_extractor.py`, `api/app.py`, `action.yml`):**
+  - Fixed eager & streaming `--ml-baseline` receipt tainting/re-hashing parity, `OversizedQuotedCellError` precedence & UTF-16 `max_cell_bytes`, `diagonal_relaxed` reservoir concatenation, and `audit_batch_stream()` pre-write memory guard.
+  - Fixed `api/app.py` async threadpool rate-limiting, pre-auth IP rate limiting before SQLite key lookup, Redis server `TIME` in Lua sliding window, and shared Redis client pool.
+  - Fixed `pk_recovery.py` monotonic high-water mark after inverted anchors & ASCII digit check, `dlt_validate_resource()` row-100+ schema inference, `mlflow_gate.py` `active_run()` guard, `bak_extractor.py` bounds & zip-bomb cap, `"count"` column `DuplicateError`, `pl.Duration` handling, NULL-state geo entropy, PII scrubbing in `create_ml_baseline_sample()`, and `action.yml` `max-cell-bytes`/`ml-baseline`/PEP 508 extras/case-insensitive booleans.
+
 ## [2.4.0] - 2026-12-14
 ### Format-Agnostic Batch Streaming + Apache Hudi & Lance Incremental Gates
 - **Format-Agnostic `audit_batch_stream()` (`lakehouse/_streaming.py`):**

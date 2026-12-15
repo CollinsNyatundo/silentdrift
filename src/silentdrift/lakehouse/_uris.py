@@ -33,7 +33,7 @@ def _validate_http_uri_safe(uri: str) -> None:
         raise ValueError(f"Failed to resolve host '{host}': {exc}") from exc
     for info in infos:
         ip_obj = ipaddress.ip_address(info[4][0])
-        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved:
+        if not ip_obj.is_global or ip_obj.is_multicast:
             raise ValueError(f"Blocked non-public IP address ({ip_obj}) resolved for URI '{uri}'.")
 
 
@@ -83,13 +83,15 @@ def join_uri(base: Path | str, rel: str) -> str:
 
 
 def _open_via_fsspec(uri: str, storage_options: dict[str, Any] | None = None) -> IO[bytes] | None:
+    opts = dict(storage_options or {})
+    if urlparse(uri).scheme.lower() in _HTTP_SCHEMES:
+        opts["allow_redirects"] = False
     try:
         fsspec = importlib.import_module("fsspec")
+        of = fsspec.open(uri, mode="rb", **opts)
+        return of.open()
     except ImportError:
         return None
-    opts = dict(storage_options or {})
-    of = fsspec.open(uri, mode="rb", **opts)
-    return of.open()
 
 
 def _pyarrow_fs_from_uri(uri: str, storage_options: dict[str, Any] | None = None) -> tuple[Any, str]:
@@ -172,14 +174,16 @@ def open_pyarrow_parquet(
     if isinstance(norm, Path):
         return pq.ParquetFile(str(norm))
 
+    opts = dict(storage_options or {})
     if urlparse(norm).scheme.lower() in _HTTP_SCHEMES:
         _validate_http_uri_safe(norm)
+        opts["allow_redirects"] = False
 
     try:
         fsspec = importlib.import_module("fsspec")
         pafs = importlib.import_module("pyarrow.fs")
-        fs_obj, inner_path = fsspec.core.url_to_fs(norm, **dict(storage_options or {}))
+        fs_obj, inner_path = fsspec.core.url_to_fs(norm, **opts)
         return pq.ParquetFile(inner_path, filesystem=pafs.PyFileSystem(pafs.FSSpecHandler(fs_obj)))
     except ImportError:
-        fs, fs_path = _pyarrow_fs_from_uri(norm, storage_options=storage_options)
+        fs, fs_path = _pyarrow_fs_from_uri(norm, storage_options=opts)
         return pq.ParquetFile(fs_path, filesystem=fs)

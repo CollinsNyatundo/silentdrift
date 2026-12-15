@@ -46,6 +46,14 @@ inputs:
     description: "Optional streaming memory budget in MiB for large CSV/Parquet files (e.g. 64 or 256)"
     required: false
     default: ""
+  max-cell-bytes:
+    description: "Optional maximum byte size for a single RFC 4180 multi-line quoted CSV cell"
+    required: false
+    default: ""
+  ml-baseline:
+    description: "Optional path to a PII-scrubbed ML baseline sample Parquet file for 3-fold C2ST & bivariate drift (requires extras: ml)"
+    required: false
+    default: ""
   strict-taint:
     description: "Escalate probabilistic Tier 2 taint findings to TIER_3_HARD_REFUSAL (true | false)"
     required: false
@@ -126,17 +134,29 @@ runs:
         INPUT_PACKAGE_SPEC: ${{ inputs.package-spec }}
         INPUT_EXTRAS: ${{ inputs.extras }}
       run: |
-        if [ -n "$INPUT_EXTRAS" ]; then
-          if [ "$INPUT_PACKAGE_SPEC" = "." ]; then
-            pip install --quiet ".[${INPUT_EXTRAS}]"
-          else
-            PKG_NAME="${INPUT_PACKAGE_SPEC%%[<>=!~]*}"
-            PKG_VER="${INPUT_PACKAGE_SPEC#"$PKG_NAME"}"
-            pip install --quiet "${PKG_NAME}[${INPUT_EXTRAS}]${PKG_VER}"
-          fi
-        else
-          pip install --quiet "$INPUT_PACKAGE_SPEC"
-        fi
+        REQ=$(python3 - <<'PY'
+        import os, re
+        spec = os.environ["INPUT_PACKAGE_SPEC"].strip()
+        extras = [e.strip() for e in os.environ.get("INPUT_EXTRAS", "").split(",") if e.strip()]
+        def merge(existing: str) -> str:
+            return ",".join(dict.fromkeys([e.strip() for e in existing.split(",") if e.strip()] + extras))
+        if not extras:
+            print(spec)
+        elif "#egg=" in spec:
+            head, egg = spec.split("#egg=", 1)
+            m = re.match(r'^([^\[\s&]+)(?:\[([^\]]*)\])?(.*)$', egg)
+            print(f"{head}#egg={m.group(1)}[{merge(m.group(2) or '')}]{m.group(3)}" if m else spec)
+        elif spec.startswith((".", "/", "~")):
+            m = re.match(r'^([^\[]+?)(?:\[([^\]]*)\])?$', spec)
+            print(f"{m.group(1)}[{merge(m.group(2) or '')}]" if m else spec)
+        elif "://" in spec and " @ " not in spec:
+            print(spec)
+        else:
+            m = re.match(r'^([^\[<>=!~@;#\s]+)(?:\[([^\]]*)\])?(.*)$', spec)
+            print(f"{m.group(1)}[{merge(m.group(2) or '')}]{m.group(3)}" if m else spec)
+        PY
+        )
+        pip install --quiet "$REQ"
     - name: Run SilentDrift CI Gate
       id: gate
       shell: bash
@@ -151,6 +171,8 @@ runs:
         INPUT_OUT_ATTESTATION: ${{ inputs.out-attestation }}
         INPUT_OUT_METADATA: ${{ inputs.out-metadata }}
         INPUT_MAX_MEMORY_MB: ${{ inputs.max-memory-mb }}
+        INPUT_MAX_CELL_BYTES: ${{ inputs.max-cell-bytes }}
+        INPUT_ML_BASELINE: ${{ inputs.ml-baseline }}
         INPUT_STRICT_TAINT: ${{ inputs.strict-taint }}
         INPUT_TAINT_EXIT_CODE: ${{ inputs.taint-exit-code }}
         INPUT_DELIMITER: ${{ inputs.delimiter }}
@@ -163,7 +185,8 @@ runs:
         INPUT_ADDRESS_COL: ${{ inputs.address-col }}
       run: |
         ARGS=("ci-gate" "$INPUT_PATH" "--name" "$INPUT_DATASET_NAME")
-        if [ "$INPUT_FAIL_ON_REFUSAL" = "true" ]; then
+        FAIL_NORM=$(printf '%s' "$INPUT_FAIL_ON_REFUSAL" | tr '[:upper:]' '[:lower:]')
+        if [ "$FAIL_NORM" = "true" ]; then
           ARGS+=("--fail-on-refusal")
         else
           ARGS+=("--no-fail-on-refusal")
@@ -175,7 +198,10 @@ runs:
         if [ -n "$INPUT_OUT_ATTESTATION" ]; then ARGS+=("--out-attestation" "$INPUT_OUT_ATTESTATION"); fi
         if [ -n "$INPUT_OUT_METADATA" ]; then ARGS+=("--out-metadata" "$INPUT_OUT_METADATA"); fi
         if [ -n "$INPUT_MAX_MEMORY_MB" ]; then ARGS+=("--max-memory-mb" "$INPUT_MAX_MEMORY_MB"); fi
-        if [ "$INPUT_STRICT_TAINT" = "true" ]; then ARGS+=("--strict-taint"); fi
+        if [ -n "$INPUT_MAX_CELL_BYTES" ]; then ARGS+=("--max-cell-bytes" "$INPUT_MAX_CELL_BYTES"); fi
+        if [ -n "$INPUT_ML_BASELINE" ]; then ARGS+=("--ml-baseline" "$INPUT_ML_BASELINE"); fi
+        STRICT_NORM=$(printf '%s' "$INPUT_STRICT_TAINT" | tr '[:upper:]' '[:lower:]')
+        if [ "$STRICT_NORM" = "true" ]; then ARGS+=("--strict-taint"); fi
         if [ -n "$INPUT_TAINT_EXIT_CODE" ]; then ARGS+=("--taint-exit-code" "$INPUT_TAINT_EXIT_CODE"); fi
         if [ -n "$INPUT_DELIMITER" ]; then ARGS+=("--delimiter" "$INPUT_DELIMITER"); fi
         if [ -n "$INPUT_ENCODING" ]; then ARGS+=("--encoding" "$INPUT_ENCODING"); fi

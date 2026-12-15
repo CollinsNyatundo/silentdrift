@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import json
 import unicodedata
@@ -382,6 +383,7 @@ def verify_attestation(
     require_signed: bool = False,
     crl_path: Path | str | None = None,
     cert_pem: Path | str | bytes | None = None,
+    ca_cert_pem: Path | str | bytes | None = None,
 ) -> VerificationResult:
     """Verify a DSSE v1.0 Ed25519 attestation (or legacy v0.4.0 receipt) locally against target bytes."""
     try:
@@ -401,7 +403,14 @@ def verify_attestation(
         )
 
     if "payloadType" not in raw and "signatures" not in raw:
-        effective_require_signed = require_signed or (public_key_pem is not None) or (expected_policy is not None)
+        effective_require_signed = (
+            require_signed
+            or (public_key_pem is not None)
+            or (expected_policy is not None)
+            or (cert_pem is not None)
+            or (crl_path is not None)
+            or (ca_cert_pem is not None)
+        )
         return _verify_legacy_v04_receipt(raw, target_path, require_signed=effective_require_signed)
 
     if public_key_pem is None:
@@ -418,6 +427,29 @@ def verify_attestation(
 
     pub_bytes = _load_pem_bytes(public_key_pem)
     leaf_cert: Any = None
+    pub_from_pem: Any = None
+    if b"-----BEGIN CERTIFICATE-----" in pub_bytes:
+        try:
+            pub_cert = x509.load_pem_x509_certificate(pub_bytes)
+            pub_from_pem = pub_cert.public_key()
+            if cert_pem is None:
+                leaf_cert = pub_cert
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details=f"Failed to load X.509 certificate PEM: {exc}",
+            )
+    else:
+        try:
+            pub_from_pem = serialization.load_pem_public_key(pub_bytes)
+        except Exception as exc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details=f"Failed to load public key PEM: {exc}",
+            )
+
     if cert_pem is not None:
         try:
             leaf_cert = x509.load_pem_x509_certificate(_load_pem_bytes(cert_pem))
@@ -427,16 +459,68 @@ def verify_attestation(
                 keyid=None,
                 details=f"Failed to load X.509 certificate PEM: {exc}",
             )
-    elif b"-----BEGIN CERTIFICATE-----" in pub_bytes:
+        # Bind leaf_cert's public key to public_key_pem (prevents revoked-key + unrevoked-cert pairing)
+        cert_spki = leaf_cert.public_key().public_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        pub_spki = pub_from_pem.public_bytes(
+            encoding=serialization.Encoding.DER,
+            format=serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        if cert_spki != pub_spki:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=None,
+                details="X.509 certificate public key does not match provided --public-key.",
+            )
+
+    pub_key = pub_from_pem
+    if not (
+        isinstance(pub_key, ed25519_pub_cls)
+        or (isinstance(pub_key, ec.EllipticCurvePublicKey) and isinstance(pub_key.curve, ec.SECP256R1))
+    ):
+        return VerificationResult(
+            status=VerificationStatus.SIGNATURE_INVALID,
+            keyid=None,
+            details="Provided public key must be an Ed25519 or ECDSA (P-256) key.",
+        )
+
+    if crl_path is not None and leaf_cert is None:
+        return VerificationResult(
+            status=VerificationStatus.CERTIFICATE_REVOKED,
+            keyid=_compute_keyid(pub_key, serialization),
+            details="CRL verification requested without an X.509 signing certificate (fail-closed).",
+        )
+
+    ca_cert: Any = None
+    if ca_cert_pem is not None:
         try:
-            leaf_cert = x509.load_pem_x509_certificate(pub_bytes)
-            pub_key = leaf_cert.public_key()
+            ca_cert = x509.load_pem_x509_certificate(_load_pem_bytes(ca_cert_pem))
         except Exception as exc:
             return VerificationResult(
                 status=VerificationStatus.SIGNATURE_INVALID,
                 keyid=None,
-                details=f"Failed to load X.509 certificate PEM: {exc}",
+                details=f"Failed to load CA certificate PEM: {exc}",
             )
+
+    if leaf_cert is not None:
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        if now_utc < leaf_cert.not_valid_before_utc or now_utc > leaf_cert.not_valid_after_utc:
+            return VerificationResult(
+                status=VerificationStatus.SIGNATURE_INVALID,
+                keyid=_compute_keyid(pub_key, serialization),
+                details="X.509 signing certificate is expired or not yet valid.",
+            )
+        if ca_cert is not None:
+            try:
+                leaf_cert.verify_directly_issued_by(ca_cert)
+            except Exception as exc:
+                return VerificationResult(
+                    status=VerificationStatus.SIGNATURE_INVALID,
+                    keyid=_compute_keyid(pub_key, serialization),
+                    details=f"X.509 signing certificate failed CA verification: {exc}",
+                )
 
     if leaf_cert is not None and crl_path is not None:
         try:
@@ -452,30 +536,31 @@ def verify_attestation(
                 keyid=None,
                 details=f"Failed to load CRL (fail-closed): {exc}",
             )
+        if crl.issuer != leaf_cert.issuer:
+            return VerificationResult(
+                status=VerificationStatus.CERTIFICATE_REVOKED,
+                keyid=_compute_keyid(pub_key, serialization),
+                details="CRL issuer does not match signing certificate issuer (fail-closed).",
+            )
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
+        if crl.next_update_utc is not None and crl.next_update_utc < now_utc:
+            return VerificationResult(
+                status=VerificationStatus.CERTIFICATE_REVOKED,
+                keyid=_compute_keyid(pub_key, serialization),
+                details="CRL nextUpdate has expired (fail-closed).",
+            )
+        if ca_cert is not None and not crl.is_signature_valid(ca_cert.public_key()):
+            return VerificationResult(
+                status=VerificationStatus.CERTIFICATE_REVOKED,
+                keyid=_compute_keyid(pub_key, serialization),
+                details="CRL signature failed CA verification (fail-closed).",
+            )
         if crl.get_revoked_certificate_by_serial_number(leaf_cert.serial_number) is not None:
             return VerificationResult(
                 status=VerificationStatus.CERTIFICATE_REVOKED,
                 keyid=_compute_keyid(leaf_cert.public_key(), serialization),
                 details=f"Signing certificate serial {leaf_cert.serial_number} is revoked in CRL.",
             )
-
-    if leaf_cert is not None and b"-----BEGIN CERTIFICATE-----" in pub_bytes:
-        pass
-    else:
-        try:
-            pub_key = serialization.load_pem_public_key(pub_bytes)
-        except Exception as exc:
-            return VerificationResult(
-                status=VerificationStatus.SIGNATURE_INVALID,
-                keyid=None,
-                details=f"Failed to load public key PEM: {exc}",
-            )
-    if not isinstance(pub_key, (ed25519_pub_cls, ec.EllipticCurvePublicKey)):
-        return VerificationResult(
-            status=VerificationStatus.SIGNATURE_INVALID,
-            keyid=None,
-            details="Provided public key must be an Ed25519 or ECDSA (P-256) key.",
-        )
 
     payload_type = raw.get("payloadType")
     payload_b64 = raw.get("payload")
@@ -703,6 +788,7 @@ def sign_receipt_sigstore(
     schema_hash: str,
     policy: FirewallPolicy | None = None,
     signer: Any | None = None,
+    identity_token: Any | None = None,
     engine: str = "polars",
     table_uri: str = "",
     snapshot_id_or_version: str = "file",
@@ -741,6 +827,8 @@ def sign_receipt_sigstore(
 
     try:
         sigstore_dsse: Any = importlib.import_module("sigstore.dsse")
+        sigstore_models: Any = importlib.import_module("sigstore.models")
+        sigstore_oidc: Any = importlib.import_module("sigstore.oidc")
         sigstore_sign: Any = importlib.import_module("sigstore.sign")
     except ImportError as exc:
         raise ImportError(
@@ -748,8 +836,20 @@ def sign_receipt_sigstore(
         ) from exc
 
     stmt_obj = sigstore_dsse.Statement(json.dumps(stmt_dict, separators=(",", ":")).encode("utf-8"))
-    ctx = sigstore_sign.SigningContext.production()
-    with ctx.signer() as live_signer:
+    trust_config = sigstore_models.ClientTrustConfig.production()
+    ctx = sigstore_sign.SigningContext.from_trust_config(trust_config)
+    if identity_token is None:
+        raw_oidc = sigstore_oidc.detect_credential()
+        if raw_oidc is not None:
+            resolved_token = sigstore_oidc.IdentityToken(raw_oidc)
+        else:
+            issuer = sigstore_oidc.Issuer(trust_config.signing_config.get_oidc_url())
+            resolved_token = issuer.identity_token()
+    elif isinstance(identity_token, str):
+        resolved_token = sigstore_oidc.IdentityToken(identity_token)
+    else:
+        resolved_token = identity_token
+    with ctx.signer(resolved_token) as live_signer:
         bundle = live_signer.sign_dsse(stmt_obj)
     return json.loads(bundle.to_json())
 
@@ -762,12 +862,25 @@ def verify_sigstore_bundle(
     verification_policy: Any | None = None,
     expected_policy: FirewallPolicy | None = None,
 ) -> VerificationResult:
-    """Verify a Sigstore DSSE bundle against Rekor v2 and local target file content."""
-    raw_text = Path(bundle_path).read_text(encoding="utf-8")
+    """Verify a Sigstore DSSE bundle against Rekor v2 and local target file/directory content."""
+    try:
+        raw_text = Path(bundle_path).read_text(encoding="utf-8")
+    except Exception as exc:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details=f"Failed to read Sigstore bundle file: {exc}",
+        )
     try:
         if verifier is not None:
             payload_type, payload_bytes = verifier.verify_dsse(raw_text, verification_policy)
         else:
+            if verification_policy is None:
+                return VerificationResult(
+                    status=VerificationStatus.SIGNATURE_INVALID,
+                    keyid=None,
+                    details="A Sigstore verification_policy is required when verifying live bundles.",
+                )
             import importlib
 
             try:
@@ -804,6 +917,12 @@ def verify_sigstore_bundle(
             keyid=None,
             details=f"Invalid in-toto JSON payload: {exc}",
         )
+    if not isinstance(stmt, dict):
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Sigstore in-toto payload must decode to a JSON object.",
+        )
     if stmt.get("_type") != IN_TOTO_STATEMENT_TYPE or stmt.get("predicateType") != SILENTDRIFT_PREDICATE_TYPE:
         return VerificationResult(
             status=VerificationStatus.MALFORMED_ENVELOPE,
@@ -811,8 +930,32 @@ def verify_sigstore_bundle(
             details="Sigstore bundle does not contain a SilentDrift in-toto Statement/v1.",
         )
 
-    subjects = stmt.get("subject") or []
+    subjects = stmt.get("subject")
+    if not isinstance(subjects, list) or len(subjects) == 0:
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Sigstore in-toto Statement/v1 must contain at least one subject.",
+        )
+    for entry in subjects:
+        if not isinstance(entry, dict) or not isinstance(entry.get("digest"), dict):
+            return VerificationResult(
+                status=VerificationStatus.MALFORMED_ENVELOPE,
+                keyid=None,
+                details="Sigstore in-toto subject entries must be objects with a digest object.",
+            )
+
+    raw_pred = stmt.get("predicate")
+    if raw_pred is not None and not isinstance(raw_pred, dict):
+        return VerificationResult(
+            status=VerificationStatus.MALFORMED_ENVELOPE,
+            keyid=None,
+            details="Sigstore in-toto predicate must be a JSON object.",
+        )
+    pred: dict[str, Any] = raw_pred or {}
+
     target = Path(target_path)
+    resolved_targets: list[Path] = []
     if target.is_file():
         if len(subjects) != 1:
             return VerificationResult(
@@ -820,16 +963,55 @@ def verify_sigstore_bundle(
                 keyid="sigstore",
                 details=f"Expected {len(subjects)} subject(s), got single file '{target}'.",
             )
-        actual_sha = hashlib.sha256(target.read_bytes()).hexdigest()
-        expected_sha = str(subjects[0].get("digest", {}).get("sha256", ""))
+        _, actual_sha = hash_file_chunked(target)
+        expected_sha = str(subjects[0]["digest"].get("sha256", ""))
         if actual_sha != expected_sha:
             return VerificationResult(
                 status=VerificationStatus.CONTENT_MISMATCH,
                 keyid="sigstore",
                 details=f"Target SHA-256 mismatch (expected {expected_sha}, got {actual_sha}).",
             )
+        resolved_targets = [target]
+    elif target.is_dir():
+        target_root = target.resolve()
+        for entry in subjects:
+            rel_name = str(entry.get("name", ""))
+            cand = (target_root / rel_name).resolve()
+            if not cand.is_relative_to(target_root) or not cand.is_file():
+                return VerificationResult(
+                    status=VerificationStatus.CONTENT_MISMATCH,
+                    keyid="sigstore",
+                    details=f"Subject '{rel_name}' missing or escapes target directory '{target}'.",
+                )
+            _, actual_sha = hash_file_chunked(cand)
+            expected_sha = str(entry["digest"].get("sha256", ""))
+            if actual_sha != expected_sha:
+                return VerificationResult(
+                    status=VerificationStatus.CONTENT_MISMATCH,
+                    keyid="sigstore",
+                    details=f"Subject '{rel_name}' SHA-256 mismatch (expected {expected_sha}, got {actual_sha}).",
+                )
+            resolved_targets.append(cand)
+    else:
+        return VerificationResult(
+            status=VerificationStatus.CONTENT_MISMATCH,
+            keyid="sigstore",
+            details=f"Target path does not exist: '{target}'.",
+        )
 
-    pred = stmt.get("predicate") or {}
+    expected_schema_hash = str(pred.get("schema_hash", ""))
+    if expected_schema_hash and resolved_targets:
+        actual_schema_hash = _compute_target_schema_hash(resolved_targets)
+        if actual_schema_hash and actual_schema_hash != expected_schema_hash:
+            return VerificationResult(
+                status=VerificationStatus.SCHEMA_MISMATCH,
+                keyid="sigstore",
+                details=(
+                    f"Target schema_hash mismatch (expected {expected_schema_hash}, "
+                    f"computed {actual_schema_hash})."
+                ),
+            )
+
     if expected_policy is not None and expected_policy.policy_hash() != str(pred.get("policy_hash", "")):
         return VerificationResult(
             status=VerificationStatus.POLICY_MISMATCH,

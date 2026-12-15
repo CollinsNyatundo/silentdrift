@@ -108,7 +108,8 @@ class AuditStore:
                         current_version = target_version
                 con.execute("COMMIT")
             except Exception:
-                con.execute("ROLLBACK")
+                if con.in_transaction:
+                    con.execute("ROLLBACK")
                 raise
 
     @staticmethod

@@ -74,9 +74,27 @@ def audit_delta_version(
 
     active_adds: dict[str, Path | str] = {}
     deleted_positions_by_file: dict[str, set[int]] = {}
-    dv_count = 0
-    dv_rows_requested = 0
+    active_dv_counts: dict[str, int] = {}
     skipped_delete_files = 0
+    local_root = table_norm.resolve() if isinstance(table_norm, Path) else None
+
+    def _resolve_commit_path(raw_p: str) -> Path | str:
+        rel_p = unquote(raw_p)
+        if local_root is not None:
+            if is_remote_uri(rel_p) or "://" in rel_p:
+                raise ValueError(
+                    f"Delta commit log references remote URI '{rel_p}' inside local table '{table_uri}'."
+                )
+            cand = normalize_target(join_uri(table_uri, rel_p))
+            assert isinstance(cand, Path)
+            resolved_cand = cand.resolve()
+            if not resolved_cand.is_relative_to(local_root):
+                raise ValueError(
+                    f"Delta commit log path '{rel_p}' escapes local table root '{local_root}'."
+                )
+            return resolved_cand
+        return rel_p if is_remote_uri(rel_p) else normalize_target(join_uri(table_uri, rel_p))
+
     for line in commit_text.splitlines():
         line = line.strip()
         if not line:
@@ -84,43 +102,38 @@ def audit_delta_version(
         action = json.loads(line)
         if "add" in action and isinstance(action["add"], dict):
             add_obj = action["add"]
-            raw_rel = str(add_obj["path"])
-            rel_path = unquote(raw_rel)
-            full_target = (
-                rel_path
-                if is_remote_uri(rel_path)
-                else normalize_target(join_uri(table_uri, rel_path))
-            )
+            full_target = _resolve_commit_path(str(add_obj["path"]))
             key = str(full_target)
             active_adds[key] = full_target
             dv_desc = add_obj.get("deletionVector")
             if isinstance(dv_desc, dict):
-                dv_count += 1
                 dv_rows = decode_delta_deletion_vector(
                     dv_desc,
                     table_uri=table_uri,
                     storage_options=storage_options,
                 )
-                dv_rows_requested += len(dv_rows)
+                active_dv_counts[key] = len(dv_rows)
                 if dv_rows:
                     deleted_positions_by_file[key] = dv_rows
+                else:
+                    deleted_positions_by_file.pop(key, None)
             else:
+                active_dv_counts.pop(key, None)
                 deleted_positions_by_file.pop(key, None)
         elif "remove" in action and isinstance(action["remove"], dict):
             skipped_delete_files += 1
-            rem_rel = unquote(str(action["remove"].get("path", "")))
-            if rem_rel:
-                rem_target = (
-                    rem_rel
-                    if is_remote_uri(rem_rel)
-                    else normalize_target(join_uri(table_uri, rem_rel))
-                )
+            raw_rem = str(action["remove"].get("path", ""))
+            if raw_rem:
+                rem_target = _resolve_commit_path(raw_rem)
                 rem_key = str(rem_target)
                 active_adds.pop(rem_key, None)
+                active_dv_counts.pop(rem_key, None)
                 deleted_positions_by_file.pop(rem_key, None)
         elif "remove" in action:
             skipped_delete_files += 1
 
+    dv_count = len(active_dv_counts)
+    dv_rows_requested = sum(active_dv_counts.values())
     added_paths: list[Path | str] = list(active_adds.values())
 
     return audit_parquet_files(

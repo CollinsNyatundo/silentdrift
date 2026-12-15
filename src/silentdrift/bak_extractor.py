@@ -57,24 +57,32 @@ TABLES_SALE_2019: list[tuple[str, int, str]] = [
 
 
 def _parse_record(pg: bytes, off: int) -> tuple[int, bytes, bytes, list[bytes]]:
+    if off < 0 or off + 4 > len(pg):
+        raise ValueError(f"MDF record offset {off} out of bounds for {len(pg)}-byte page.")
     tag_a = pg[off]
     rec_type = (tag_a >> 1) & 0x07
     has_null_bitmap = bool(tag_a & 0x10)
     has_var_cols = bool(tag_a & 0x20)
     fixed_len = struct.unpack_from("<H", pg, off + 2)[0]
+    if fixed_len < 4 or off + fixed_len > len(pg):
+        raise ValueError(f"MDF record fixed_len={fixed_len} at offset {off} out of bounds.")
     fixed_data = pg[off + 4 : off + fixed_len]
     pos = off + fixed_len
     null_bitmap = b""
-    if has_null_bitmap and pos + 2 <= 8192:
+    if has_null_bitmap and pos + 2 <= len(pg):
         num_cols = struct.unpack_from("<H", pg, pos)[0]
         pos += 2
         nb_len = (num_cols + 7) // 8
+        if pos + nb_len > len(pg):
+            raise ValueError(f"MDF null bitmap overflows page bounds at offset {pos}.")
         null_bitmap = pg[pos : pos + nb_len]
         pos += nb_len
     var_cols: list[bytes] = []
-    if has_var_cols and pos + 2 <= 8192:
+    if has_var_cols and pos + 2 <= len(pg):
         num_var = struct.unpack_from("<H", pg, pos)[0]
         pos += 2
+        if pos + 2 * num_var > len(pg):
+            raise ValueError(f"MDF variable-column offset table ({num_var} cols) overflows page bounds.")
         var_ends = [
             struct.unpack_from("<H", pg, pos + 2 * i)[0] for i in range(num_var)
         ]
@@ -82,7 +90,7 @@ def _parse_record(pg: bytes, off: int) -> tuple[int, bytes, bytes, list[bytes]]:
         cur = pos - off
         for end_val in var_ends:
             end_off = end_val & 0x7FFF
-            if end_off >= cur and off + end_off <= 8192:
+            if end_off >= cur and off + end_off <= len(pg):
                 var_cols.append(pg[off + cur : off + end_off])
                 cur = end_off
             else:
@@ -126,25 +134,53 @@ def _decode_datetime2_7(b: bytes) -> tuple[datetime.datetime | None, datetime.da
     return raw_dt, true_dt
 
 
-def decompress_mtf_stream(raw: bytes) -> tuple[bytes, str]:
+_MAX_MTF_DECOMPRESSED_BYTES = 512 * 1024 * 1024  # 512 MiB zip-bomb safety ceiling
+
+
+def _bounded_zlib_decompress(data: bytes | memoryview, wbits: int, max_bytes: int) -> bytes:
+    decomp = zlib.decompressobj(wbits)
+    out = decomp.decompress(data, max_bytes)
+    if decomp.unconsumed_tail:
+        raise ValueError(
+            f"Compressed .bak payload exceeded maximum decompressed size ({max_bytes:,d} bytes)."
+        )
+    tail = decomp.flush(max(1, max_bytes - len(out)))
+    if len(out) + len(tail) > max_bytes:
+        raise ValueError(
+            f"Compressed .bak payload exceeded maximum decompressed size ({max_bytes:,d} bytes)."
+        )
+    return out + tail
+
+
+def decompress_mtf_stream(raw: bytes, *, max_decompressed_bytes: int = _MAX_MTF_DECOMPRESSED_BYTES) -> tuple[bytes, str]:
     """Detect and decompress compressed backup streams (MSDA/zlib/gzip) or return uncompressed MTF bytes."""
     # Gzip / zlib compressed stream container support (v0.3.0)
     if raw[:2] == b"\x1f\x8b":
-        return zlib.decompress(raw, 16 + zlib.MAX_WBITS), "gzip"
+        return _bounded_zlib_decompress(raw, 16 + zlib.MAX_WBITS, max_decompressed_bytes), "gzip"
     if raw[:2] in (b"\x78\x9c", b"\x78\xda", b"\x78\x01"):
-        return zlib.decompress(raw), "zlib"
+        return _bounded_zlib_decompress(raw, zlib.MAX_WBITS, max_decompressed_bytes), "zlib"
     # Native SQL Server BACKUP WITH COMPRESSION (MSDA compressed media blocks)
     if raw[:4] == b"TAPE" and b"MSDA" in raw[:65536]:
-        # Scan for embedded zlib/deflate payloads inside compressed MTF media blocks
+        # Scan for embedded zlib/deflate payloads inside compressed MTF media blocks using memoryview (O(N))
+        mv = memoryview(raw)
         out = bytearray()
         idx = 0
         while True:
             pos = raw.find(b"\x78\x9c", idx)
             if pos == -1:
                 break
+            remaining_budget = max_decompressed_bytes - len(out)
+            if remaining_budget <= 0:
+                raise ValueError(
+                    f"Compressed MTF stream exceeded maximum decompressed size ({max_decompressed_bytes:,d} bytes)."
+                )
             try:
                 decomp = zlib.decompressobj()
-                chunk = decomp.decompress(raw[pos:])
+                chunk = decomp.decompress(mv[pos:], remaining_budget)
+                if decomp.unconsumed_tail:
+                    raise ValueError(
+                        f"Compressed MTF block exceeded maximum decompressed size ({max_decompressed_bytes:,d} bytes)."
+                    )
                 if len(chunk) >= 8192:
                     out.extend(chunk)
                     consumed = len(raw) - pos - len(decomp.unused_data)
@@ -174,6 +210,8 @@ def extract_sale_2019_bak(
     # Locate MDF FileHeader (page 1:0)
     base_offset = -1
     for off in range(0, min(len(raw), 131072), 512):
+        if off + 38 > len(raw):
+            break
         if raw[off] == 1 and raw[off + 1] == 15:
             page_id, file_id = struct.unpack_from("<ih", raw, off + 32)
             if page_id == 0 and file_id == 1:
@@ -218,9 +256,12 @@ def extract_sale_2019_bak(
             slot_cnt = min(struct.unpack_from("<H", pg, 22)[0], 4048)
             for s in range(slot_cnt):
                 rec_off = struct.unpack_from("<H", pg, 8192 - 2 * (s + 1))[0]
-                if not (96 <= rec_off < 8192):
+                if not (96 <= rec_off < 8188):
                     continue
-                rt, fix, nb, vc = _parse_record(pg, rec_off)
+                try:
+                    rt, fix, nb, vc = _parse_record(pg, rec_off)
+                except ValueError:
+                    continue
                 if rt != 0:
                     continue
                 total_raw += 1
@@ -235,11 +276,15 @@ def extract_sale_2019_bak(
                     continue
 
                 if id_type == "int":
+                    if len(fix) < 21:
+                        continue
                     oid: int | None = None if nulls[0] else struct.unpack_from("<i", fix, 0)[0]
                     qty = None if nulls[2] else fix[4]
                     price_raw = None if nulls[3] else struct.unpack_from("<d", fix, 5)[0]
                     dt_pair = (None, None) if nulls[4] else _decode_datetime2_7(fix[13:21])
                 else:
+                    if len(fix) < 20:
+                        continue
                     raw_date_oid = None if nulls[0] else _decode_date3(fix[0:3])
                     if raw_date_oid is None:
                         feb_null_oids += 1
@@ -309,7 +354,7 @@ def extract_sale_2019_bak(
 
     report = BakForensicReport(
         source_file=str(bak_file.name),
-        file_size_bytes=len(raw),
+        file_size_bytes=len(raw_disk),
         file_sha256=file_sha256,
         total_8kb_pages=len(seen_pages),
         total_rows_raw=total_raw,

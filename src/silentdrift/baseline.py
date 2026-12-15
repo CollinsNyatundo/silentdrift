@@ -122,7 +122,11 @@ class BaselineBundle:
             else:
                 from silentdrift.firewall import is_nested_or_binary_dtype
 
-                if series.dtype.is_numeric() or is_nested_or_binary_dtype(series.dtype):
+                if (
+                    series.dtype.is_numeric()
+                    or is_nested_or_binary_dtype(series.dtype)
+                    or isinstance(series.dtype, pl.Duration)
+                ):
                     continue
                 non_null = series.cast(pl.String).drop_nulls()
                 total_non_null = len(non_null)
@@ -134,12 +138,12 @@ class BaselineBundle:
                         null_rate=round(null_rate, 6),
                     )
                     continue
-                vc = non_null.value_counts(sort=True)
+                vc = non_null.alias("__val__").value_counts(sort=True, name="__cnt__")
                 n_unique = len(vc)
                 top_rows = vc.head(top_k)
                 top_k_freqs: dict[str, float] = {}
                 covered = 0
-                for val, cnt in zip(top_rows[col].to_list(), top_rows["count"].to_list()):
+                for val, cnt in zip(top_rows["__val__"].to_list(), top_rows["__cnt__"].to_list()):
                     top_k_freqs[str(val)] = round(float(cnt) / total_non_null, 8)
                     covered += int(cnt)
                 other_share = round(max(0.0, 1.0 - (covered / total_non_null)), 8)
@@ -201,28 +205,58 @@ class BaselineBundle:
         )
 
 
+_PII_TOKENS = (
+    "email",
+    "e_mail",
+    "phone",
+    "mobile",
+    "tel",
+    "ssn",
+    "social_security",
+    "passport",
+    "cc_num",
+    "card_number",
+    "credit_card",
+    "first_name",
+    "last_name",
+    "full_name",
+    "customer_name",
+    "address",
+    "street",
+)
+
+
+def _is_pii_column_name(col_name: str) -> bool:
+    norm = col_name.strip().lower().replace("-", "_").replace(" ", "_")
+    return any(tok in norm for tok in _PII_TOKENS)
+
+
 def create_ml_baseline_sample(
     df: pl.DataFrame,
     out_parquet: Path | str,
     *,
     max_rows: int = 10_000,
     seed: int = 42,
+    column_mapping: Any | None = None,
 ) -> tuple[Path, str]:
     """Write a bounded, PII-scrubbed Parquet sample for silentdrift[ml] C2ST & bivariate drift."""
     from silentdrift.firewall import is_nested_or_binary_dtype, resolve_columns
 
-    resolved = resolve_columns(df)
+    resolved = resolve_columns(df, column_mapping)
     drop_cols = {
         c
-        for c in (resolved.id_col, resolved.date_col, resolved.address_col)
+        for c in (resolved.id_col, resolved.date_col, resolved.address_col, resolved.street_col)
         if c is not None
     }
     keep_cols = [
         c
         for c in df.columns
-        if c not in drop_cols and not is_nested_or_binary_dtype(df.schema[c])
+        if c not in drop_cols
+        and not _is_pii_column_name(c)
+        and not is_nested_or_binary_dtype(df.schema[c])
+        and not isinstance(df.schema[c], pl.Duration)
     ]
-    scrubbed = df.select(keep_cols) if keep_cols else df.head(0)
+    scrubbed = df.select(keep_cols) if keep_cols else pl.DataFrame()
     if len(scrubbed) > max_rows:
         scrubbed = scrubbed.sample(n=max_rows, seed=seed, shuffle=True)
 

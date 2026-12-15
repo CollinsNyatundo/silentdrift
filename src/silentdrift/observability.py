@@ -117,7 +117,7 @@ def emit_otel_span(receipt: FirewallReceipt) -> bool:
 
 def get_otel_status() -> dict[str, Any]:
     try:
-        import opentelemetry  # noqa: F401
+        import opentelemetry.sdk.trace  # noqa: F401
         available = True
     except ImportError:
         available = False

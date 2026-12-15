@@ -350,8 +350,8 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
         days = valid.str.slice(8, 2).cast(pl.Int32)
         valid_len = len(valid)
     n_years = int(years.n_unique())
-    day_counts = days.value_counts().sort("count", descending=True)
-    top2_day_share = float(day_counts["count"].head(2).sum()) / float(valid_len)
+    day_counts = days.alias("__day__").value_counts(name="__cnt__").sort("__cnt__", descending=True)
+    top2_day_share = float(day_counts["__cnt__"].head(2).sum()) / float(valid_len)
     min_year = int(years.min())  # type: ignore[arg-type]
     max_year = int(years.max())  # type: ignore[arg-type]
     day1_count = int((days == 1).sum())
@@ -460,6 +460,8 @@ def collect_float32_stats(df: pl.DataFrame, price_col: str | None) -> Float32Qua
         return Float32QuantStats()
 
     col_s = df[price_col]
+    if is_nested_or_binary_dtype(col_s.dtype):
+        return Float32QuantStats()
     non_null_s = col_s.drop_nulls()
     n_valid = len(non_null_s)
     if n_valid == 0:
@@ -706,7 +708,7 @@ def extract_geo_components(
         select_exprs = [
             pl.col(city_col).cast(pl.String).str.strip_chars().alias("city"),
             (
-                pl.col(state_col).cast(pl.String).str.strip_chars().alias("state")
+                pl.col(state_col).cast(pl.String).str.strip_chars().fill_null("NA").alias("state")
                 if state_col and state_col in df.columns and not is_nested_or_binary_dtype(df[state_col].dtype)
                 else pl.lit("NA").alias("state")
             ),
@@ -788,7 +790,7 @@ def _detect_zip_city_entropy_and_birthday_collisions(
         )
 
     total_geo = float(len(geo))
-    joined = city_zip_counts.join(city_totals, on=["city", "state"])
+    joined = city_zip_counts.join(city_totals, on=["city", "state"], nulls_equal=True)
     p_z_given_c = joined["len"].to_numpy() / joined["city_total"].to_numpy()
     p_cz = joined["len"].to_numpy() / total_geo
     cond_entropy = float(-np.sum(p_cz * np.log2(np.clip(p_z_given_c, 1e-12, 1.0))))

@@ -54,7 +54,7 @@ def invert_ddmmyy_date(val: str | datetime.date | None) -> int | None:
         if not s:
             return None
         # Already an intact integer?
-        if s.isdigit():
+        if s.isascii() and s.isdigit():
             return int(s)
         try:
             d = datetime.date.fromisoformat(s[:10])
@@ -141,6 +141,8 @@ def recover_primary_keys(
             )
 
         # 4. Solve each anchor-bounded interval [L, R]
+        invalidated_anchors: set[int] = set()
+        max_valid_anchor_id: int | None = None
         for k in range(len(sorted_anchor_idxs) - 1):
             L = sorted_anchor_idxs[k]
             R = sorted_anchor_idxs[k + 1]
@@ -150,24 +152,53 @@ def recover_primary_keys(
             nominal_steps = sum(0 if is_basket_tie[j] else 1 for j in range(L + 1, R + 1))
             slack = delta_id - nominal_steps
 
-            # Conflict: anchor inversion (page swap) or negative delta -> HARD REFUSAL
-            if delta_id < 0 or slack < 0:
-                conflict_msg = f"anchor_inversion_or_negative_slack(a_L={a_L},a_R={a_R},steps={nominal_steps},slack={slack})"
+            # Conflict: anchor inversion (page swap), negative delta, or invalidated left anchor -> HARD REFUSAL
+            if (
+                delta_id < 0
+                or slack < 0
+                or L in invalidated_anchors
+                or (max_valid_anchor_id is not None and a_L < max_valid_anchor_id)
+            ):
+                conflict_msg = (
+                    f"anchor_inversion_or_negative_slack(a_L={a_L},a_R={a_R},steps={nominal_steps},slack={slack})"
+                )
                 for j in range(L + 1, R):
                     adjudications[j] = AdjudicatedKey(
                         j, raw_vals[j], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg
                     )
-                # Also flag boundary anchors and invalidate preceding interval relying on inverted anchor L
                 if delta_id < 0:
-                    adjudications[L] = AdjudicatedKey(L, raw_vals[L], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg)
-                    adjudications[R] = AdjudicatedKey(R, raw_vals[R], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg)
+                    invalidated_anchors.add(L)
+                    invalidated_anchors.add(R)
+                    if max_valid_anchor_id is None or a_L > max_valid_anchor_id:
+                        max_valid_anchor_id = a_L
+                    adjudications[L] = AdjudicatedKey(
+                        L, raw_vals[L], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg
+                    )
+                    adjudications[R] = AdjudicatedKey(
+                        R, raw_vals[R], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg
+                    )
                     if k > 0:
                         prev_L = sorted_anchor_idxs[k - 1]
                         for j in range(prev_L + 1, L):
                             adjudications[j] = AdjudicatedKey(
-                                j, raw_vals[j], None, TIER_3_HARD_REFUSAL, 0.0, slack, f"invalidated_right_anchor:{conflict_msg}"
+                                j,
+                                raw_vals[j],
+                                None,
+                                TIER_3_HARD_REFUSAL,
+                                0.0,
+                                slack,
+                                f"invalidated_right_anchor:{conflict_msg}",
                             )
+                elif L in invalidated_anchors or (max_valid_anchor_id is not None and a_L < max_valid_anchor_id):
+                    if max_valid_anchor_id is not None and a_R < max_valid_anchor_id:
+                        invalidated_anchors.add(R)
+                        adjudications[R] = AdjudicatedKey(
+                            R, raw_vals[R], None, TIER_3_HARD_REFUSAL, 0.0, slack, conflict_msg
+                        )
                 continue
+
+            if max_valid_anchor_id is None or a_R > max_valid_anchor_id:
+                max_valid_anchor_id = a_R
 
             if slack == 0:
                 # Zero-slack unique monotonic proof -> verify DDMMYY exclusion constraint on NULL rows

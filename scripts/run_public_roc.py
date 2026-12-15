@@ -38,7 +38,7 @@ def _evaluate_file(fp: Path, max_memory_mb: int) -> dict[str, Any]:
         snapshot_id_or_version="roc-eval",
         max_memory_mb=max_memory_mb,
         actor_key_prefix="public-roc",
-        dataset_name=fp.stem,
+        dataset_name_override=fp.stem,
     )
     elapsed = round(time.perf_counter() - t0, 4)
     r = res.receipt

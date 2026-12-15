@@ -136,7 +136,8 @@ class SlidingWindowRateLimiter:
 
 _REDIS_SLIDING_WINDOW_LUA = """
 local key = KEYS[1]
-local now_ms = tonumber(ARGV[1])
+local t = redis.call('TIME')
+local now_ms = (tonumber(t[1]) * 1000) + math.floor(tonumber(t[2]) / 1000)
 local window_ms = tonumber(ARGV[2])
 local limit = tonumber(ARGV[3])
 local member = ARGV[4]
@@ -263,8 +264,8 @@ def create_app(
             key_prefix="silentdrift:rl:auth:",
             fail_open=redis_fail_open,
         )
-        preauth_limiter = RedisSlidingWindowRateLimiter.from_url(
-            resolved_redis_url,
+        preauth_limiter = RedisSlidingWindowRateLimiter(
+            limiter._client,
             max_requests=max(rate_limit_max * 2, 120),
             window_seconds=rate_limit_window_s,
             key_prefix="silentdrift:rl:preauth:",
@@ -345,23 +346,23 @@ def create_app(
     ) -> AuthenticatedCaller:
         client_host = request.client.host if request.client else "local"
         if not x_api_key:
-            if not preauth_limiter.check(f"unauth:{client_host}"):
+            if not await run_in_threadpool(preauth_limiter.check, f"unauth:{client_host}"):
                 raise HTTPException(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail="Rate limit exceeded.",
                     headers={"Retry-After": str(preauth_limiter.window_seconds)},
                 )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-API-Key header.")
+        if not await run_in_threadpool(preauth_limiter.check, f"ip:{client_host}"):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Rate limit exceeded.",
+                headers={"Retry-After": str(preauth_limiter.window_seconds)},
+            )
         caller = await run_in_threadpool(store.authenticate_key, x_api_key)
         if caller is None:
-            if not preauth_limiter.check(f"badkey:{client_host}"):
-                raise HTTPException(
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    detail="Rate limit exceeded.",
-                    headers={"Retry-After": str(preauth_limiter.window_seconds)},
-                )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked API key.")
-        if not limiter.check(caller.key_id):
+        if not await run_in_threadpool(limiter.check, caller.key_id):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="Rate limit exceeded.",

@@ -29,7 +29,7 @@ def dlt_validate_resource(
 ) -> Iterator[dict[str, Any]]:
     """Buffer and validate a dlt resource batch before warehouse load (including 0-row batches)."""
     batch = list(records)
-    df = pl.DataFrame(batch) if batch else pl.DataFrame()
+    df = pl.DataFrame(batch, infer_schema_length=None, strict=False) if batch else pl.DataFrame()
     fw = SilentDriftFirewall(actor_key_prefix="dlt-adapter", column_mapping=column_mapping)
     fw.evaluate_dataframe(
         df,

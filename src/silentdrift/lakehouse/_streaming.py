@@ -188,8 +188,11 @@ def _iter_csv_utf16_chunks(
     delimiter: str,
     encoding: str,
     comment_prefix: str | None,
+    cell_limit: int | None = None,
+    explicit_max_cell: bool = False,
 ) -> Iterator[pl.DataFrame]:
     """Stream UTF-16 / UTF-32 text CSVs safely with quote-parity record splitting."""
+    eff_cell_limit = cell_limit if cell_limit is not None else min(budget_bytes * 2, 64 * 1024 * 1024)
     text_fh = io.TextIOWrapper(fh, encoding=encoding, newline=None)
     header_line: str | None = None
     for idx, line in enumerate(text_fh):
@@ -233,9 +236,20 @@ def _iter_csv_utf16_chunks(
                 yield df
             buf_lines.clear()
             buf_bytes = 0
-        elif quote_parity == 1 and (
-            buf_bytes > budget_bytes * 2
-            or (len(buf_lines) >= UNCLOSED_QUOTE_LINE_LIMIT and buf_bytes >= chunk_target)
+        elif buf_bytes > eff_cell_limit:
+            if quote_parity == 1 and len(buf_lines) >= 2:
+                raise OversizedQuotedCellError(
+                    f"CSV multi-line quoted record ({buf_bytes:,d} bytes across {len(buf_lines):,d} lines) "
+                    f"exceeds max_cell_bytes ({eff_cell_limit:,d} bytes). Pass a higher --max-cell-bytes if valid."
+                )
+            raise MemoryBudgetExceededError(
+                f"CSV record exceeds safe streaming chunk budget ({eff_cell_limit:,d} bytes)."
+            )
+        elif (
+            not explicit_max_cell
+            and quote_parity == 1
+            and len(buf_lines) >= UNCLOSED_QUOTE_LINE_LIMIT
+            and buf_bytes >= chunk_target
         ):
             raise ValueError(
                 f"Malformed CSV: unclosed quote spanning {buf_bytes:,d} bytes across {len(buf_lines):,d} lines."
@@ -304,6 +318,8 @@ def _iter_csv_byte_chunks(
                 delimiter=delimiter,
                 encoding=encoding,
                 comment_prefix=comment_prefix,
+                cell_limit=cell_limit,
+                explicit_max_cell=(max_cell_bytes is not None),
             )
             return
 
@@ -386,18 +402,23 @@ def _iter_csv_byte_chunks(
                 complete_prefix = buf[: last_nl + 1] if last_nl != -1 else buf
                 odd_quotes = complete_prefix.count(b'"') % 2 == 1
                 nl_count = complete_prefix.count(b"\n")
-                if odd_quotes and nl_count >= UNCLOSED_QUOTE_LINE_LIMIT and len(buf) >= chunk_target:
-                    raise ValueError(
-                        f"Malformed CSV: unclosed quote spanning {len(buf):,d} bytes across {nl_count:,d} lines."
-                    )
                 if len(buf) > cell_limit:
-                    if odd_quotes and nl_count > 1:
+                    if odd_quotes and nl_count >= 1:
                         raise OversizedQuotedCellError(
                             f"CSV multi-line quoted record ({len(buf):,d} bytes across {nl_count:,d} lines) "
                             f"exceeds max_cell_bytes ({cell_limit:,d} bytes). Pass a higher --max-cell-bytes if valid."
                         )
                     raise MemoryBudgetExceededError(
                         f"CSV record exceeds safe streaming chunk budget ({cell_limit:,d} bytes)."
+                    )
+                if (
+                    max_cell_bytes is None
+                    and odd_quotes
+                    and nl_count >= UNCLOSED_QUOTE_LINE_LIMIT
+                    and len(buf) >= chunk_target
+                ):
+                    raise ValueError(
+                        f"Malformed CSV: unclosed quote spanning {len(buf):,d} bytes across {nl_count:,d} lines."
                     )
                 continue
 
@@ -424,6 +445,7 @@ def _iter_file_batches(
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
     max_cell_bytes: int | None = None,
+    required_columns: set[str] | None = None,
 ) -> tuple[pl.DataFrame | None, Iterator[pl.DataFrame]]:
     """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV (local or cloud URI)."""
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
@@ -460,7 +482,10 @@ def _iter_file_batches(
         arrow_schema = pf.schema_arrow
         full_empty_df = pl.from_arrow(arrow_schema.empty_table())
         schema_sample_df = full_empty_df if isinstance(full_empty_df, pl.DataFrame) else None
-        scalar_cols = [f.name for f in arrow_schema if not _arrow_is_nested_or_binary(f.type)]
+        req = required_columns or set()
+        scalar_cols = [
+            f.name for f in arrow_schema if (not _arrow_is_nested_or_binary(f.type)) or (f.name in req)
+        ]
         proj_cols = scalar_cols if scalar_cols and len(scalar_cols) < len(arrow_schema) else None
 
         def _pyarrow_iter() -> Iterator[pl.DataFrame]:
@@ -562,6 +587,7 @@ def audit_parquet_files(
     equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
     equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    ml_baseline_df: pl.DataFrame | None = None,
 ) -> LakehouseGateResult:
     """Stream committed Parquet files in byte-capped batches using additive counters + bounded reservoir."""
     return audit_files_streaming(
@@ -581,6 +607,7 @@ def audit_parquet_files(
         equality_delete_filters=equality_delete_filters,
         equality_delete_filters_by_file=equality_delete_filters_by_file,
         extra_metadata=extra_metadata,
+        ml_baseline_df=ml_baseline_df,
     )
 
 
@@ -610,6 +637,7 @@ def audit_files_streaming(
     equality_delete_filters: Sequence[tuple[list[str], pl.DataFrame]] | None = None,
     equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    ml_baseline_df: pl.DataFrame | None = None,
 ) -> LakehouseGateResult:
     """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
     t0 = time.perf_counter()
@@ -623,20 +651,41 @@ def audit_files_streaming(
         schema_hash = compute_schema_hash(empty_df)
         created_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
         receipt_id = str(uuid.uuid4())
+        empty_tainted = False
+        empty_taint_reasons: list[str] = []
+        if extra_metadata:
+            eq_cnt = int(extra_metadata.get("mor_equality_delete_files", 0))
+            unresolved_eq = int(extra_metadata.get("mor_unresolved_equality_delete_files", 0))
+            eq_applied = bool(extra_metadata.get("mor_equality_deletes_applied", False))
+            if unresolved_eq > 0:
+                empty_tainted = True
+                empty_taint_reasons.append(
+                    f"iceberg_mor_equality_deletes: {unresolved_eq} equality-delete file(s) could not be resolved against table schema."
+                )
+            elif eq_cnt > 0 and not eq_applied:
+                empty_tainted = True
+                empty_taint_reasons.append(
+                    f"iceberg_mor_equality_deletes: {eq_cnt} equality-delete file(s) present (not anti-joined)."
+                )
+        empty_tier = (
+            TIER_3_HARD_REFUSAL
+            if (active_policy.strict_taint and empty_tainted)
+            else (TIER_2_PROBABILISTIC if empty_tainted else TIER_1_DETERMINISTIC)
+        )
         base_payload: dict[str, Any] = {
             "schema_version": "1.0",
             "receipt_id": receipt_id,
             "created_at_utc": created_at,
             "actor_key_prefix": actor_prefix,
-            "dataset_name": table_uri,
+            "dataset_name": dataset_label,
             "input_sha256": "0" * 64,
             "row_count": 0,
-            "adjudication_tier": TIER_1_DETERMINISTIC,
+            "adjudication_tier": empty_tier,
             "authenticity_score": 1.0,
             "structural_hard_hits": 0,
             "synthetic_signal_hits": 0,
-            "tainted": False,
-            "taint_reasons": [],
+            "tainted": empty_tainted,
+            "taint_reasons": empty_taint_reasons,
             "resolved_columns": {},
             "findings": [],
         }
@@ -644,10 +693,10 @@ def audit_files_streaming(
             receipt_id=receipt_id,
             created_at_utc=created_at,
             actor_key_prefix=actor_prefix,
-            dataset_name=table_uri,
+            dataset_name=dataset_label,
             input_sha256="0" * 64,
             row_count=0,
-            adjudication_tier=TIER_1_DETERMINISTIC,
+            adjudication_tier=empty_tier,
             authenticity_score=1.0,
             structural_hard_hits=0,
             synthetic_signal_hits=0,
@@ -657,13 +706,13 @@ def audit_files_streaming(
             receipt_sha256=_compute_receipt_hash(base_payload),
             schema_version="1.0",
             input_hash_source="content",
-            tainted=False,
-            taint_reasons=[],
+            tainted=empty_tainted,
+            taint_reasons=empty_taint_reasons,
         )
         empty_meta: dict[str, Any] = {
             "adjudication_tier": receipt.adjudication_tier,
-            "tainted": False,
-            "taint_reasons": [],
+            "tainted": empty_tainted,
+            "taint_reasons": empty_taint_reasons,
             "manifest_sha256": "",
             "skipped_delete_files": skipped_delete_files,
             "schema_hash": schema_hash,
@@ -725,15 +774,30 @@ def audit_files_streaming(
                 bounded_cat_totals[col] = 0
 
     # Deterministic bounded reservoir sample (K = 10,000, seed = 42) — skipped when unused
-    need_reservoir = (baseline is not None) or active_policy.enable_benford or (registry is not None)
+    need_reservoir = (
+        (baseline is not None)
+        or active_policy.enable_benford
+        or (registry is not None)
+        or (ml_baseline_df is not None)
+    )
     rng = np.random.default_rng(RESERVOIR_SEED)
     reservoir_frames: list[pl.DataFrame] = []
     reservoir_rows = 0
 
     resolved_cols: ColumnMapping | None = None
     schema_hash = ""
+    missing_eq_key_cols: set[str] = set()
 
     for file_path in resolved_paths:
+        deleted_sorted = _lookup_deleted_positions(file_path, deleted_positions_by_file)
+        file_eq_filters: list[tuple[list[str], pl.DataFrame]] = []
+        if equality_delete_filters:
+            file_eq_filters.extend(equality_delete_filters)
+        file_eq_filters.extend(_lookup_equality_filters(file_path, equality_delete_filters_by_file))
+        req_eq_cols: set[str] = set()
+        for eq_cols, _ in file_eq_filters:
+            req_eq_cols.update(eq_cols)
+
         schema_sample, batch_iter = _iter_file_batches(
             file_path,
             max_memory_mb=max_memory_mb,
@@ -742,17 +806,13 @@ def audit_files_streaming(
             comment_prefix=comment_prefix,
             storage_options=storage_options,
             max_cell_bytes=max_cell_bytes,
+            required_columns=req_eq_cols or None,
         )
         if schema_sample is not None and not schema_hash:
             schema_hash = compute_schema_hash(schema_sample)
             if len(schema_sample) > 0 and resolved_cols is None:
                 resolved_cols = resolve_columns(schema_sample, column_mapping)
 
-        deleted_sorted = _lookup_deleted_positions(file_path, deleted_positions_by_file)
-        file_eq_filters: list[tuple[list[str], pl.DataFrame]] = []
-        if equality_delete_filters:
-            file_eq_filters.extend(equality_delete_filters)
-        file_eq_filters.extend(_lookup_equality_filters(file_path, equality_delete_filters_by_file))
         del_ptr = 0
         file_row_offset = 0
 
@@ -783,6 +843,7 @@ def audit_files_streaming(
                     if not eq_cols or len(eq_df) == 0:
                         continue
                     if not all(c in batch_df.columns for c in eq_cols):
+                        missing_eq_key_cols.update(c for c in eq_cols if c not in batch_df.columns)
                         continue
                     before_eq = len(batch_df)
                     cast_exprs = [
@@ -980,7 +1041,7 @@ def audit_files_streaming(
                         existing = (
                             reservoir_frames[0]
                             if len(reservoir_frames) == 1
-                            else pl.concat(reservoir_frames, how="vertical_relaxed")
+                            else pl.concat(reservoir_frames, how="diagonal_relaxed")
                         )
                         keep_existing_idx = rng.choice(
                             len(existing), size=max(0, RESERVOIR_MAX_ROWS - n_replace), replace=False
@@ -988,13 +1049,13 @@ def audit_files_streaming(
                         sample_idx = rng.choice(b_len, size=n_replace, replace=False)
                         combined = pl.concat(
                             [existing[keep_existing_idx.tolist()], batch_df[sample_idx.tolist()]],
-                            how="vertical_relaxed",
+                            how="diagonal_relaxed",
                         )
                         reservoir_frames = [combined]
                         reservoir_rows = len(combined)
 
     reservoir_df = (
-        pl.concat(reservoir_frames, how="vertical_relaxed") if reservoir_frames else pl.DataFrame()
+        pl.concat(reservoir_frames, how="diagonal_relaxed") if reservoir_frames else pl.DataFrame()
     )
     resolved_final = resolved_cols or ColumnMapping()
 
@@ -1307,6 +1368,14 @@ def audit_files_streaming(
         probabilistic_drift_findings.extend(evaluate_benford(reservoir_df, active_policy))
 
     findings = core_findings + probabilistic_drift_findings
+    ml_findings_list: list[DetectorFinding] = []
+    if ml_baseline_df is not None and len(reservoir_df) > 0:
+        from silentdrift.ml_drift import evaluate_ml_drift
+
+        ml_findings_list = evaluate_ml_drift(ml_baseline_df, reservoir_df, column_mapping=column_mapping)
+        probabilistic_drift_findings.extend(ml_findings_list)
+        findings.extend(ml_findings_list)
+
     structural_hits = sum(1 for f in core_findings if f.category == "STRUCTURAL_HARD" and f.triggered)
     builtin_synthetic_hits = sum(
         1 for f in core_findings if f.category == "STATISTICAL_SYNTHETIC" and f.triggered
@@ -1317,6 +1386,11 @@ def audit_files_streaming(
 
     tainted = len(drift_hits) > 0
     taint_reasons = [f"{f.detector}: {f.summary}" for f in drift_hits]
+    if missing_eq_key_cols:
+        tainted = True
+        taint_reasons.append(
+            f"iceberg_mor_equality_deletes: missing equality-delete key column(s) {sorted(missing_eq_key_cols)} in streamed batch."
+        )
     if extra_metadata:
         eq_cnt = int(extra_metadata.get("mor_equality_delete_files", 0))
         unresolved_eq = int(extra_metadata.get("mor_unresolved_equality_delete_files", 0))
@@ -1432,6 +1506,8 @@ def audit_files_streaming(
     }
     if extra_metadata:
         metadata.update(extra_metadata)
+    if ml_findings_list:
+        metadata["ml_findings"] = [asdict(f) for f in ml_findings_list]
     if registry is not None:
         custom_findings = registry.evaluate_custom_rules(reservoir_df, resolved_final)
         metadata["registry_findings"] = [asdict(f) for f in custom_findings]
@@ -1460,12 +1536,19 @@ def audit_batch_stream(
     """Format-agnostic streaming gate for non-Parquet Arrow/Polars batch iterators (Lance, Hudi MoR, IPC)."""
     import tempfile
 
+    budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
     with tempfile.TemporaryDirectory(prefix="silentdrift_stream_") as td:
         shard_paths: list[Path] = []
         for idx, raw_batch in enumerate(batches):
             df = raw_batch if isinstance(raw_batch, pl.DataFrame) else pl.from_arrow(raw_batch)
             if not isinstance(df, pl.DataFrame) or len(df) == 0:
                 continue
+            batch_bytes = int(df.estimated_size("b"))
+            if batch_bytes > budget_bytes:
+                raise MemoryBudgetExceededError(
+                    f"Streamed batch #{idx} ({batch_bytes:,d} bytes) exceeds safe memory budget "
+                    f"({budget_bytes:,d} bytes for max_memory_mb={max_memory_mb})."
+                )
             shard_p = Path(td) / f"batch_{idx:06d}.parquet"
             df.write_parquet(shard_p)
             shard_paths.append(shard_p)
