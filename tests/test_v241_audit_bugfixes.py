@@ -423,3 +423,183 @@ def test_bug047_and_bug054_bak_extractor_bounds_and_zip_bomb(tmp_path: Path) -> 
     bomb = zlib.compress(b"A" * 100_000)
     with pytest.raises(ValueError, match="exceeded maximum decompressed size"):
         decompress_mtf_stream(bomb, max_decompressed_bytes=4096)
+
+
+def test_attestation_x509_ca_crl_expiry_and_issuer_checks(tmp_path: Path) -> None:
+    fp = tmp_path / "ledger.csv"
+    fp.write_text("Order_ID,Price_Each\n1001,19.99\n", encoding="utf-8")
+    df = pl.read_csv(fp, infer_schema=False)
+    rec = SilentDriftFirewall().evaluate_csv_bytes(fp.read_bytes(), dataset_name="ca_crl")
+
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    other_ca_key = ec.generate_private_key(ec.SECP256R1())
+    leaf_key = ed25519.Ed25519PrivateKey.generate()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Root CA")])
+    other_ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Other CA")])
+
+    ca_cert = (
+        x509.CertificateBuilder()
+        .subject_name(ca_name)
+        .issuer_name(ca_name)
+        .public_key(ca_key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=30))
+        .sign(ca_key, hashes.SHA256())
+    )
+    ca_cert_pem = ca_cert.public_bytes(serialization.Encoding.PEM)
+
+    valid_leaf = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Leaf")]))
+        .issuer_name(ca_name)
+        .public_key(leaf_key.public_key())
+        .serial_number(101)
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=10))
+        .sign(ca_key, hashes.SHA256())
+    )
+    expired_leaf = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Expired")]))
+        .issuer_name(ca_name)
+        .public_key(leaf_key.public_key())
+        .serial_number(102)
+        .not_valid_before(now - datetime.timedelta(days=10))
+        .not_valid_after(now - datetime.timedelta(days=1))
+        .sign(ca_key, hashes.SHA256())
+    )
+
+    att = sign_receipt_dsse(
+        rec,
+        private_key_pem=leaf_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+        audited_paths=[fp],
+        schema_hash=compute_schema_hash(df),
+    )
+    att_path = tmp_path / "att.json"
+    att.to_json(att_path)
+
+    valid_leaf_pem = valid_leaf.public_bytes(serialization.Encoding.PEM)
+    expired_leaf_pem = expired_leaf.public_bytes(serialization.Encoding.PEM)
+
+    # 1. Expired leaf cert rejected
+    assert verify_attestation(att_path, fp, public_key_pem=expired_leaf_pem).status == VerificationStatus.SIGNATURE_INVALID
+
+    # 2. Valid CRL + CA verifies cleanly
+    ok_crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_name)
+        .last_update(now - datetime.timedelta(hours=1))
+        .next_update(now + datetime.timedelta(days=1))
+        .sign(ca_key, hashes.SHA256())
+    )
+    ok_crl_p = tmp_path / "ok.crl.pem"
+    ok_crl_p.write_bytes(ok_crl.public_bytes(serialization.Encoding.PEM))
+    assert (
+        verify_attestation(att_path, fp, public_key_pem=valid_leaf_pem, crl_path=ok_crl_p, ca_cert_pem=ca_cert_pem).status
+        == VerificationStatus.VERIFIED
+    )
+
+    # 3. Wrong-issuer CRL fails closed
+    wrong_iss_crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(other_ca_name)
+        .last_update(now - datetime.timedelta(hours=1))
+        .next_update(now + datetime.timedelta(days=1))
+        .sign(other_ca_key, hashes.SHA256())
+    )
+    wrong_iss_p = tmp_path / "wrong_iss.crl.pem"
+    wrong_iss_p.write_bytes(wrong_iss_crl.public_bytes(serialization.Encoding.PEM))
+    assert (
+        verify_attestation(att_path, fp, public_key_pem=valid_leaf_pem, crl_path=wrong_iss_p).status
+        == VerificationStatus.CERTIFICATE_REVOKED
+    )
+
+    # 4. Expired CRL fails closed
+    exp_crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_name)
+        .last_update(now - datetime.timedelta(days=5))
+        .next_update(now - datetime.timedelta(hours=1))
+        .sign(ca_key, hashes.SHA256())
+    )
+    exp_crl_p = tmp_path / "exp.crl.pem"
+    exp_crl_p.write_bytes(exp_crl.public_bytes(serialization.Encoding.PEM))
+    assert (
+        verify_attestation(att_path, fp, public_key_pem=valid_leaf_pem, crl_path=exp_crl_p).status
+        == VerificationStatus.CERTIFICATE_REVOKED
+    )
+
+    # 5. Forged CRL signature against ca_cert_pem fails closed
+    forged_crl = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_name)
+        .last_update(now - datetime.timedelta(hours=1))
+        .next_update(now + datetime.timedelta(days=1))
+        .sign(other_ca_key, hashes.SHA256())
+    )
+    forged_crl_p = tmp_path / "forged.crl.pem"
+    forged_crl_p.write_bytes(forged_crl.public_bytes(serialization.Encoding.PEM))
+    assert (
+        verify_attestation(att_path, fp, public_key_pem=valid_leaf_pem, crl_path=forged_crl_p, ca_cert_pem=ca_cert_pem).status
+        == VerificationStatus.CERTIFICATE_REVOKED
+    )
+
+
+def test_sigstore_directory_and_malformed_statement_guards(tmp_path: Path) -> None:
+    d = tmp_path / "tbl"
+    d.mkdir()
+    f1 = d / "part1.csv"
+    f2 = d / "part2.csv"
+    f1.write_text("Order_ID,Price_Each\n1001,19.99\n", encoding="utf-8")
+    f2.write_text("Order_ID,Price_Each\n1002,29.99\n", encoding="utf-8")
+    df = pl.read_csv(f1, infer_schema=False)
+    rec = SilentDriftFirewall().evaluate_csv_bytes(f1.read_bytes(), dataset_name="dir_sig")
+
+    class _FakeSigner:
+        def sign_dsse(self, stmt: dict[str, Any]) -> dict[str, Any]:
+            return {"statement": stmt}
+
+    class _FakeVerifier:
+        def verify_dsse(self, raw_text: str, _policy: Any) -> tuple[str, bytes]:
+            parsed = json.loads(raw_text)
+            return "application/vnd.in-toto+json", json.dumps(parsed["statement"]).encode("utf-8")
+
+    bundle = sign_receipt_sigstore(
+        rec,
+        audited_paths=[f1, f2],
+        base_dir=d,
+        schema_hash=compute_schema_hash(df),
+        signer=_FakeSigner(),
+    )
+    bp = tmp_path / "dir.sigstore.json"
+    bp.write_text(json.dumps(bundle), encoding="utf-8")
+    assert verify_sigstore_bundle(bp, d, verifier=_FakeVerifier()).status == VerificationStatus.VERIFIED
+
+    # Tamper one file inside dir -> CONTENT_MISMATCH
+    f2.write_text("Order_ID,Price_Each\n1002,999.99\n", encoding="utf-8")
+    assert verify_sigstore_bundle(bp, d, verifier=_FakeVerifier()).status == VerificationStatus.CONTENT_MISMATCH
+
+    # Missing bundle file -> MALFORMED_ENVELOPE
+    assert verify_sigstore_bundle(tmp_path / "no.json", f1, verifier=_FakeVerifier()).status == VerificationStatus.MALFORMED_ENVELOPE
+
+    # Malformed subject / predicate -> MALFORMED_ENVELOPE
+    bad_bp = tmp_path / "bad.sigstore.json"
+    bad_bp.write_text(
+        json.dumps(
+            {
+                "statement": {
+                    "_type": "https://in-toto.io/Statement/v1",
+                    "predicateType": "https://silentdrift.dev/attestation/v1",
+                    "subject": ["not-a-dict"],
+                    "predicate": {},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert verify_sigstore_bundle(bad_bp, f1, verifier=_FakeVerifier()).status == VerificationStatus.MALFORMED_ENVELOPE
+
