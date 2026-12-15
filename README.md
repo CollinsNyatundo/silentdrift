@@ -216,9 +216,9 @@ print(receipt.adjudication_tier, receipt.receipt_sha256)
 SilentDrift `v2.0.0+` is **dual-licensed**:
 - **Noncommercial Use (Free):** Governed by the [PolyForm Noncommercial License 1.0.0](LICENSE) (personal study, academic research, charities, public research, and government institutions).
 - **Commercial / Production Business Use (Paid):** Requires a **Commercial License** — instant self-serve checkout via Polar.sh:
-  - **Commercial Team (Monthly — $149/mo):** [Subscribe Monthly](https://buy.polar.sh/polar_cl_UZYjzm12oVyHyBQn1vPfIjNhpFfU76qo9vpxh0MBif8) *(flat per org, unlimited pipelines & nodes)*
-  - **Commercial Team (Annual — $1,490/yr, save 2 months):** [Subscribe Annually](https://buy.polar.sh/polar_cl_XAkBJrLGJd1gEzBMgbEwgtFngdvWnKJNvHc9o3hDQHK)
-  - **Enterprise (Annual — $4,999/yr, affiliate-wide + priority SLA):** [Subscribe Enterprise](https://buy.polar.sh/polar_cl_6hWmzs9T24OYGWSuDYcZ6ypA7BFlLNdUhepGj4JZovn)
+  - **Commercial Team (Monthly — $149/mo):** [Subscribe Monthly](https://buy.polar.sh/polar_cl_eoHdiK3jxcGB0nl2KYSoneccOmi3z0BjoJ8Vj3jzrru) *(flat per org, unlimited pipelines & nodes)*
+  - **Commercial Team (Annual — $1,490/yr, save 2 months):** [Subscribe Annually](https://buy.polar.sh/polar_cl_mNyJCvXc0DfS2Su41mmkGewdu10cac5t8dcxX19TKjP)
+  - **Enterprise (Annual — $4,999/yr, affiliate-wide + priority SLA):** [Subscribe Enterprise](https://buy.polar.sh/polar_cl_qI3Y8CGCt0Qe43eeeDsqfvLaxVZbpk69dp8AA154qeC)
   - Or email `cnyagakan@gmail.com` for PO/invoicing and custom agreements — see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
 - Prior releases (`<= v1.2.0`) remain under the MIT License.
 

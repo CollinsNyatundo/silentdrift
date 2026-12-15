@@ -22,9 +22,9 @@ Instant self-serve checkout (powered by Polar.sh Merchant of Record, global VAT/
 
 | Tier | Price | Scope | Checkout |
 | :--- | :--- | :--- | :--- |
-| **Commercial Team (Monthly)** | **$149 / month** | Flat per organization, unlimited repos, CI runs, pipelines & nodes, 100% offline/air-gapped (`SD-TEAM-` license key) | [Buy Team Monthly](https://buy.polar.sh/polar_cl_UZYjzm12oVyHyBQn1vPfIjNhpFfU76qo9vpxh0MBif8) |
-| **Commercial Team (Annual)** | **$1,490 / year** *(save 2 months)* | Flat per organization, unlimited pipelines & nodes, email support (`SD-TEAM-` license key) | [Buy Team Annual](https://buy.polar.sh/polar_cl_XAkBJrLGJd1gEzBMgbEwgtFngdvWnKJNvHc9o3hDQHK) |
-| **Enterprise (Annual)** | **$4,999 / year** | All corporate affiliates/subsidiaries, next-business-day SLA, custom Pathology Registry rules, AWS KMS/Sigstore/Iceberg WAP onboarding (`SD-ENT-` license key) | [Buy Enterprise Annual](https://buy.polar.sh/polar_cl_6hWmzs9T24OYGWSuDYcZ6ypA7BFlLNdUhepGj4JZovn) |
+| **Commercial Team (Monthly)** | **$149 / month** | Flat per organization, unlimited repos, CI runs, pipelines & nodes, 100% offline/air-gapped (`SD-` license key) | [Buy Team Monthly](https://buy.polar.sh/polar_cl_eoHdiK3jxcGB0nl2KYSoneccOmi3z0BjoJ8Vj3jzrru) |
+| **Commercial Team (Annual)** | **$1,490 / year** *(save 2 months)* | Flat per organization, unlimited pipelines & nodes, email support (`SD-` license key) | [Buy Team Annual](https://buy.polar.sh/polar_cl_mNyJCvXc0DfS2Su41mmkGewdu10cac5t8dcxX19TKjP) |
+| **Enterprise (Annual)** | **$4,999 / year** | All corporate affiliates/subsidiaries, next-business-day SLA, custom Pathology Registry rules, AWS KMS/Sigstore/Iceberg WAP onboarding (`SD-` license key) | [Buy Enterprise Annual](https://buy.polar.sh/polar_cl_qI3Y8CGCt0Qe43eeeDsqfvLaxVZbpk69dp8AA154qeC) |
 
 ### Direct Enterprise Invoicing, Purchase Orders & Custom Agreements
 - **Email:** `cnyagakan@gmail.com` (Subject: `[SilentDrift Commercial License]`)
