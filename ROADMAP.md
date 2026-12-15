@@ -47,8 +47,11 @@
 ## v2.3.0 — Enterprise Supply-Chain Cryptography (Completed)
 - [x] Pluggable `SigningProvider` protocol with `LocalEd25519Provider` and `AwsKmsProvider` (`ECDSA_SHA_256` `MessageType='DIGEST'` + `ED25519_SHA_512` `<= 4096B` guard), X.509 CRL fail-closed revocation (`VerificationStatus.CERTIFICATE_REVOKED`), and Sigstore/Rekor v2 in-toto `Statement/v1` (`sigstore>=4.0.0`).
 
-## v2.4.0 — Format-Agnostic Batch Streaming + Apache Hudi & Lance Gates (Current Release)
+## v2.4.0 — Format-Agnostic Batch Streaming + Apache Hudi & Lance Gates (Completed)
 - [x] Format-agnostic `audit_batch_stream()` in `_streaming.py`, zero-JVM `hudi-rs` incremental commit gate (`silentdrift[hudi]`), and `pylance` incremental fragment diff gate (`silentdrift[lance]`).
 
+## v2.4.1 — Full-Codebase Security, Streaming, Crypto & Lakehouse Hardening (Current Release)
+- [x] Resolved all 55 audited bugs (`9` Critical, `28` Intermediate, `18` Normal): `sigstore>=4.0.0` `SigningContext.from_trust_config` + target/schema verification, X.509 SPKI binding + fail-closed CRL/CA checks + `SECP256R1` lock, SSRF `is_global`/`is_multicast` + `allow_redirects=False`, Delta DV & commit-log containment, PK recovery monotonic high-water mark, eager/streaming `--ml-baseline` parity, Redis Lua server `TIME` + threadpool offload + pre-auth IP rate limiting, `.bak` zip-bomb & bounds checks, and `action.yml` PEP 508 extras/inputs parity (`95` tests + `1` live-Redis = `96` tests, `>= 85%` branch coverage).
+
 ## Standalone Web Frontier
-- [x] Scaffolded standalone `silentdrift-web` (`D:\Projects\silentdrift-web`) 2-crate Rust/WASM workspace (`silentdrift-core-rs` + `silentdrift-wasm`) + Web Worker `File.slice()` streaming + shared `spec/detectors_v1.json` parity suite.
+- [x] Shipped standalone [`CollinsNyatundo/silentdrift-web`](https://github.com/CollinsNyatundo/silentdrift-web) (live at [`https://collinsnyatundo.github.io/silentdrift-web/`](https://collinsnyatundo.github.io/silentdrift-web/)) 2-crate Rust/WASM workspace (`silentdrift-core-rs` + `silentdrift-wasm`) + Web Worker `File.slice()` streaming + shared `spec/detectors_v1.json` parity suite (`8/8` Rust tests, `19/19` audit bugs resolved).

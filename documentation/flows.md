@@ -10,7 +10,7 @@ Only load-bearing flows touching permissions, data integrity, or audit side effe
 | Step | Component | Trust Boundary | Authz / Guard Check | Deny Case | Side Effect |
 | :---: | :--- | :--- | :--- | :--- | :--- |
 | 1 | `security_headers_and_query_guard` | Client → API | Reject credentials in URL query params | `400 Bad Request` | None |
-| 2 | `get_caller` | Client → API | SHA-256 `hmac.compare_digest` on `X-API-Key` + sliding-window rate limit | `401 Unauthorized` / `429 Too Many Requests` | Increments rate-limit window |
+| 2 | `get_caller` | Client → API | IP-level pre-auth rate limit *before* SQLite lookup (offloaded via `run_in_threadpool`, Redis server `TIME` in Lua) + SHA-256 `hmac.compare_digest` on `X-API-Key` + caller sliding-window rate limit | `401 Unauthorized` / `429 Too Many Requests` | Increments rate-limit window |
 | 3 | `require_scope("validate:write")` | API | Caller scopes contain `validate:write` | `403 Forbidden` | None |
 | 4 | `validate_batch` | API | `dataset_name` regex, `<=10MB`, `<=250,000` rows, UTF-8 / zero NUL bytes | `422` / `413` / `400` | None |
 | 5 | `SilentDriftFirewall.evaluate_dataframe` | API → Worker Thread | Strict `infer_schema=False` parse + 6 `O(N)` detectors | `400` on malformed CSV | In-memory only (zero disk writes) |
@@ -35,3 +35,7 @@ Only load-bearing flows touching permissions, data integrity, or audit side effe
 - **Actor:** Observability scraper holding `metrics:read`.
 - **Authz Check:** `require_scope("metrics:read")` (unauthenticated → `401`, missing scope → `403`).
 - **Side Effect:** Read-only Prometheus text exposition (`silentdrift_validations_total`, `silentdrift_quarantines_total`, `silentdrift_detector_hits_total`).
+
+## Flow 5: Health & Benchmark Scorecard (`GET /v1/health`, `GET /v1/benchmark/latest`)
+- **`GET /v1/health`:** Public liveness & version probe (no credentials required).
+- **`GET /v1/benchmark/latest`:** Requires `benchmark:read` scope; returns read-only JSON scorecard from `SILENTDRIFT_SCORECARD_PATH`.

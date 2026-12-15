@@ -4,10 +4,10 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v2.0.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v2.4.1`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.0.0-38BDF8)](https://pypi.org/project/silentdrift/2.0.0/)
-[![Tests](https://img.shields.io/badge/pytest-65%2F65%20passing-10B981)](documentation/tests.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.4.1-38BDF8)](https://pypi.org/project/silentdrift/2.4.1/)
+[![Tests](https://img.shields.io/badge/pytest-96%2F96%20passing-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](COMMERCIAL-LICENSE.md)
 
 ---
@@ -62,7 +62,7 @@ flowchart LR
     MUT --> BENCH["5-Engine Chaos Benchmark (DuckDB/Polars/Pandas/DataFusion/SQLite)"]
     BENCH --> UI["Compliance & Leaderboard Web UI (web/)"]
 
-    IN["CSV / Parquet / s3:// / Iceberg / Delta"] --> FW["O(N) Streaming Data-Forensics Firewall"]
+    IN["CSV / Parquet / s3:// / Iceberg / Delta / Hudi / Lance"] --> FW["O(N) Streaming Data-Forensics Firewall"]
     BASE["Portable 1D Baseline (baseline.json)"] --> FW
     FW --> ADJ["3-Tier Evidential Adjudicator"]
     ADJ --> RCPT["SHA-256 Receipt + DSSE v1.0 Ed25519 Attestation"]
@@ -80,9 +80,10 @@ Base `silentdrift` (`py3-none-any.whl`) requires only `polars` and `numpy`. Inst
 
 ```bash
 pip install silentdrift                  # Core CLI + Polars/NumPy firewall + portable 1D baselines
-pip install "silentdrift[crypto]"        # DSSE v1.0 Ed25519 signing & local verification
-pip install "silentdrift[iceberg]"       # Apache Iceberg append-only snapshot diff gate
-pip install "silentdrift[delta]"         # Delta Lake pre-write & _delta_log commit diff gate
+pip install "silentdrift[crypto]"        # DSSE v1.0 Ed25519/ECDSA signing, X.509 CRL & local verification
+pip install "silentdrift[cloud]"         # fsspec remote URI streaming (s3://, gs://, abfs://)
+pip install "silentdrift[iceberg]"       # Apache Iceberg append-only & MoR (position + equality delete) gate
+pip install "silentdrift[delta]"         # Delta Lake pre-write & _delta_log + Deletion Vector diff gate
 pip install "silentdrift[server]"        # Hardened FastAPI sidecar (uvicorn + pydantic)
 pip install "silentdrift[redis]"         # Distributed atomic Lua Redis rate limiter for multi-worker sidecars
 pip install "silentdrift[ml]"            # 3-fold HistGradientBoosting C2ST + Spearman/Cramér's V bivariate drift
@@ -92,41 +93,44 @@ pip install "silentdrift[hudi]"          # Apache Hudi CoW/MoR incremental commi
 pip install "silentdrift[lance]"         # Lance incremental fragment diff gate (pylance)
 pip install "silentdrift[benchmark]"     # 5-engine chaos benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite)
 pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artifact logging
-pip install "silentdrift[all]"           # All optional runtime extras
+pip install "silentdrift[all]"           # Core bundle (crypto, iceberg, delta, mlflow, server, benchmark, cloud, redis, ml)
 ```
 
-### v2.0.x Workflows (Baselines, DSSE v1.0 Attestations, Lakehouse MoR/DV, Cloud URIs & GitHub Action)
+### v2.4.x Workflows (Baselines, ML C2ST, DSSE/Sigstore, Lakehouse MoR/DV, Hudi/Lance & Cloud URIs)
 
 ```bash
-# 1. Create a portable 1D baseline bundle (baseline.json)
-silentdrift baseline create data/golden.parquet --out baseline.json
+# 1. Create a portable 1D baseline bundle (+ optional PII-scrubbed ML sample for C2ST & bivariate drift)
+silentdrift baseline create data/golden.parquet --out baseline.json --include-ml-sample
 
-# 2. Validate local or cloud CSV/Parquet with locale flags, drift checks & DSSE Ed25519 attestation
+# 2. Validate local or cloud CSV/Parquet with drift checks, ML C2ST & DSSE Ed25519 attestation
 silentdrift validate s3://lake-bucket/incoming.parquet \
   --storage-options '{"anon": false}' \
   --baseline baseline.json \
+  --ml-baseline baseline_sample.parquet \
   --sign-key keys/ed25519_private.pem \
   --out-attestation incoming.dsse.json \
   --out-metadata gate_meta.json \
   --fail-on-refusal
 
-# Custom delimiter, encoding (latin1/utf-16), and comment-prefix streaming
-silentdrift validate export_eu.csv --delimiter ";" --encoding latin1 --comment-prefix "#" --max-memory-mb 128
+# Custom delimiter, encoding (latin1/utf-16), comment-prefix & RFC 4180 giant-cell ceiling
+silentdrift validate export_eu.csv --delimiter ";" --encoding latin1 --comment-prefix "#" --max-memory-mb 128 --max-cell-bytes 1048576
 
 # 3. Verify locally (air-gapped; zero external PKI calls)
 silentdrift verify-attestation incoming.dsse.json data/incoming.parquet \
   --public-key keys/ed25519_public.pem --require-signed
 
-# 4. Append-only & MoR/DV Lakehouse incremental diff gates (bounded memory)
+# 4. Lakehouse incremental diff gates (Iceberg MoR, Delta DVs, Lance fragments, Hudi CoW/MoR)
 silentdrift gate iceberg fin.orders --catalog-config catalog.json --branch staging --max-memory-mb 1024
 silentdrift gate delta s3://lake/delta_orders --version 42 --sign-key keys/ed25519_private.pem
+silentdrift gate lance ./lake/features.lance --version 5 --max-memory-mb 512
+silentdrift gate hudi ./lake/orders_hudi --start-timestamp 20260101000000 --max-memory-mb 512
 ```
 
 ### Install from PyPI
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/2.0.0/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/2.4.1/)
 
 ### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
@@ -143,9 +147,11 @@ silentdrift validate path/to/payouts.csv --max-memory-mb 256 --fail-on-refusal
 silentdrift validate payouts.csv --id-col txn_id --price-col amount_usd --date-col created_at
 
 # Mint a scoped high-entropy API key (stored SHA-256 hashed in SQLite)
-silentdrift create-key --scopes validate:write,receipts:read,benchmark:read
+silentdrift create-key --scopes validate:write,receipts:read,benchmark:read,metrics:read
 
-# Launch the hardened FastAPI pre-ingestion firewall sidecar (includes scoped Prometheus /metrics)
+# Launch the hardened FastAPI pre-ingestion firewall sidecar
+# Routes: GET /v1/health (public), POST /v1/validate, POST /v1/validate/json,
+#         GET /v1/receipts/{receipt_id}, GET /v1/benchmark/latest, GET /metrics
 silentdrift serve --host 127.0.0.1 --port 8000
 
 # Recover DDMMYY-corrupted monotonic primary keys with 3-tier evidential proof
@@ -170,8 +176,12 @@ silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
     dataset-name: nightly-payouts
     max-memory-mb: "256"
     fail-on-refusal: "true"
+    # Optional: baseline, ml-baseline, policy, registry, sign-key, out-attestation,
+    # out-metadata, max-cell-bytes, strict-taint, taint-exit-code, delimiter,
+    # encoding, comment-prefix, storage-options, id-col, price-col, date-col,
+    # address-col, extras, python-version, package-spec
 ```
-Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`.
+Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`. See [action.yml](action.yml) for all 25 inputs and [documentation/variables.md](documentation/variables.md) for all environment variables.
 
 ### Local Development & Tests
 ```bash

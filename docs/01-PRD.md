@@ -1,7 +1,7 @@
 # 1. Product Requirements Document (PRD) — SilentDrift
 
 **Product Name & One-Sentence Idea:**
-**SilentDrift** — An open-source Pre-Ingestion Financial & ML Data-Integrity Firewall and Cross-Engine Silent-Corruption Chaos Benchmark that detects silent ETL corruption, IEEE-754 financial rounding drift, and synthetic-data poisoning before corrupted batches enter data warehouses or ML training pipelines.
+**SilentDrift** — A source-available, dual-licensed (`PolyForm-Noncommercial-1.0.0` + Commercial License) Pre-Ingestion Financial & ML Data-Integrity Firewall and Cross-Engine Silent-Corruption Chaos Benchmark that detects silent ETL corruption, IEEE-754 financial rounding drift, and synthetic-data poisoning before corrupted batches enter data warehouses or ML training pipelines.
 
 ---
 

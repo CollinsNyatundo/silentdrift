@@ -7,7 +7,7 @@
 - **Definition of Done:** All 6 core docs + Security Framework + 5 ADRs committed with zero contradictions; clean `.venv` with `duckdb`, `polars`, `pandas`, `scipy`, `fastapi`, `mlflow`, `pytest`.
 
 ## Milestone 2 (Rung 1): Zero-SQL Extractor, 5-Pathology Mutator & Chaos Benchmark
-- **Inputs:** `c:\Users\COLLINS\Downloads\Sale_2019.bak`
+- **Inputs:** `path/to/Sale_2019.bak`
 - **Outputs:**
   - `src/silentdrift/bak_extractor.py` → extracts `data/golden_sales_2019.parquet` (185,950 clean `Decimal`-exact rows) + `benchmarks/bak_forensic_report.json`.
   - `src/silentdrift/mutator.py` → deterministic 5-pathology chaos mutator generating `data/mutated/*.csv`.

@@ -18,7 +18,7 @@
   - `[mlflow]`: MLflow pre-training gate & DSSE artifact logging.
   - `[benchmark]`: DuckDB, Pandas, DataFusion (plus built-in Polars & SQLite3).
 - **Integrations:** GitHub Marketplace Composite Action (`CollinsNyatundo/silentdrift@v2`), MLflow pre-training gate, `dlt` resource validator, Airflow PythonOperator adapter.
-- **Web Dashboard & Standalone WASM Scanner:** Zero-build static HTML/CSS/JS console (`web/index.html`, live at `https://collinsnyatundo.github.io/silentdrift/`) + standalone Rust/WASM zero-upload browser CSV scanner (`CollinsNyatundo/silentdrift-web`).
+- **Web Dashboard & Standalone WASM Scanner:** Zero-build static HTML/CSS/JS console (`web/index.html`, live at `https://collinsnyatundo.github.io/silentdrift/`) + standalone Rust/WASM zero-upload browser CSV scanner (`CollinsNyatundo/silentdrift-web`, live at `https://collinsnyatundo.github.io/silentdrift-web/`).
 
 ## Auth, Claims & Trust Boundaries
 ```

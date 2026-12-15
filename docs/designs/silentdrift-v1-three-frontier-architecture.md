@@ -260,8 +260,7 @@ Data and ML pipelines face three failure modes that standard schema validation a
 
 ## Additional Resources
 
-*   Predecessor ideation brief: [concepts_brief.md](../../concepts_brief.md)
-*   Existing `v0.4.0` codebase: [pyproject.toml](../../pyproject.toml), [firewall.py](../../src/silentdrift/firewall.py), [storage.py](../../src/silentdrift/storage.py), [cli.py](../../src/silentdrift/cli.py), [app.py](../../src/silentdrift/api/app.py), [chaos_benchmark.py](../../src/silentdrift/chaos_benchmark.py), [warehouse_targets.py](../../src/silentdrift/warehouse_targets.py)
+*   Existing codebase: [pyproject.toml](../../pyproject.toml), [firewall.py](../../src/silentdrift/firewall.py), [storage.py](../../src/silentdrift/storage.py), [cli.py](../../src/silentdrift/cli.py), [app.py](../../src/silentdrift/api/app.py), [chaos_benchmark.py](../../src/silentdrift/chaos_benchmark.py), [warehouse_targets.py](../../src/silentdrift/warehouse_targets.py)
 *   External references: [PyO3/maturin#1839](https://github.com/PyO3/maturin/issues/1839), [Kindji et al. (Neurocomputing 2025)](https://doi.org/10.1016/j.neucom.2025.131655), [Achterberg et al. (2026)](https://doi.org/10.31224/6576), [DSSE v1.0 Spec](https://github.com/secure-systems-lab/dsse/blob/master/protocol.md), [RFC 8785 (JCS)](https://www.rfc-editor.org/rfc/rfc8785)
 
 ## Future Improvements
