@@ -15,14 +15,15 @@ from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 from starlette.routing import Mount
 
+from silentdrift._records import LossyRecordsError, value_kept
 from silentdrift.api.app import (
     MAX_UPLOAD_BYTES,
     MULTIPART_OVERHEAD_BYTES,
     SlidingWindowRateLimiter,
-    _nested_value_kept,
     _route_path,
     create_app,
 )
+from silentdrift.integrations.pipeline_adapter import dlt_validate_resource
 from silentdrift.lakehouse import _uris
 
 
@@ -231,7 +232,7 @@ def test_json_batch_nesting_depth_is_bounded(tmp_path: Path, depth: int, expecte
 
 
 # Value: protects=the nested-value comparator accepts kept values and rejects every rewrite shape;
-# fails_when=a branch of _nested_value_kept is inverted or dropped; why_new=the endpoint tests reach only two
+# fails_when=a branch of value_kept is inverted or dropped; why_new=the endpoint tests reach only two
 # shapes; seam=none (module-level helper used by the endpoint); no_claim=which shapes Polars actually produces
 @pytest.mark.parametrize(
     ("orig", "out", "kept"),
@@ -247,10 +248,63 @@ def test_json_batch_nesting_depth_is_bounded(tmp_path: Path, depth: int, expecte
         ("a", "b", False),
         (1, None, False),
         (None, 0, False),
+        (True, "true", True),  # bool carried as Polars text
+        (True, "1", False),
+        (1, "01", False),  # text that reads differently is not the same value
+        (0.1, "0.1", True),
+        (1e20, "100000000000000000000", True),
+        (0.5, "x", False),
+        (2**53 + 1, 9007199254740992.0, False),  # integer precision lost in a Float64 column
     ],
 )
 def test_nested_value_comparator(orig: Any, out: Any, kept: bool) -> None:
-    assert _nested_value_kept(orig, out) is kept
+    assert value_kept(orig, out) is kept
+
+
+# Value: protects=JSON integers that lose precision in a Float64 column are refused, and faithful text is kept;
+# fails_when=float or mixed-text columns are not compared against the input; why_new=the nested tests cover struct
+# and list columns only; seam=none; no_claim=precision inside the drift detectors
+@pytest.mark.parametrize(
+    ("records", "expected"),
+    [
+        ([{"a": 2**53 + 1}, {"a": 0.5}], 400),  # 9007199254740993 would audit as ...992
+        ([{"a": 1}, {"a": "x"}, {"a": True}, {"a": 0.1}], 200),  # read back as '1', 'x', 'true', '0.1'
+    ],
+    ids=["float-precision-lost", "faithful-text-kept"],
+)
+def test_json_batch_scalar_coercion(tmp_path: Path, records: list[dict[str, Any]], expected: int) -> None:
+    client, key = _client(tmp_path)
+    r = client.post(
+        "/v1/validate/json",
+        headers={"X-API-Key": key},
+        json={"dataset_name": "scalars", "records": records},
+    )
+    assert r.status_code == expected, r.text
+
+
+# Value: protects=the dlt adapter refuses records Polars would null or rewrite, before the batch is yielded for
+# load; fails_when=the adapter builds the frame with strict=False or skips the lossless check; why_new=existing dlt
+# tests feed only clean or quarantine-worthy rows; seam=none; no_claim=dlt's own type handling at load time
+@pytest.mark.parametrize(
+    "records",
+    [
+        [{"a": {"x": 1}}] * 3 + [{"a": {"x": {"y": 1}}}],
+        [{"a": 1}, {"a": {"k": 1}}],  # strict=False nulled the int silently
+        [{"a": 2**53 + 1}, {"a": 0.5}],
+        [{"a": _nested(500)}],
+    ],
+    ids=["struct-field-nulled", "scalar-nulled", "float-precision-lost", "too-deep"],
+)
+def test_dlt_adapter_refuses_lossy_records(records: list[dict[str, Any]]) -> None:
+    with pytest.raises(LossyRecordsError):
+        list(dlt_validate_resource(records, dataset_name="lossy", raise_on_refusal=False))
+
+
+def test_dlt_adapter_keeps_late_columns() -> None:
+    rows: list[dict[str, Any]] = [{"Order_ID": str(1000 + i), "Price_Each": "9.99"} for i in range(150)]
+    rows.append({"Order_ID": "2000", "Price_Each": "9.99", "late": "x"})
+    yielded = list(dlt_validate_resource(rows, dataset_name="late", raise_on_refusal=False))
+    assert yielded == rows
 
 
 # Value: protects=a JSON batch with explicit nulls and missing keys is accepted, not refused as lossy;

@@ -5,7 +5,6 @@ from __future__ import annotations
 import importlib
 import json
 import logging
-import math
 import os
 import re
 import threading
@@ -23,13 +22,14 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict
 
 from silentdrift import __version__
+from silentdrift._records import MAX_RECORD_NESTING_DEPTH, LossyRecordsError, RecordNestingError, records_to_frame
 from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
 from silentdrift.observability import SilentDriftMetrics
 from silentdrift.storage import AuditStore, AuthenticatedCaller
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
 MULTIPART_OVERHEAD_BYTES = 64 * 1024  # room for multipart boundaries and form fields around the file
-MAX_JSON_NESTING_DEPTH = 32  # deeper JSON crashes Polars' native stack; real tabular records stay far below
+MAX_JSON_NESTING_DEPTH = MAX_RECORD_NESTING_DEPTH  # deeper JSON crashes Polars' native stack
 MAX_SYNC_ROWS = 250_000              # 250k row hard ceiling per sync API call (Vuln #46)
 DATASET_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
 
@@ -172,82 +172,6 @@ class RequestBodySizeLimitMiddleware:
         except _BodyTooLarge:
             if not response_started:
                 await cap.response()({"type": "http"}, _empty_receive, send)
-
-
-def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> bool:
-    """True when the frame has every input key and no value was lost or rewritten during type coercion.
-
-    Polars can null out values whose type does not fit the inferred column type (for example integers in a
-    column that later holds an object), even with strict=True, and inside structs and lists it can also rewrite
-    them (a list of ints becomes a list of structs). A firewall must refuse that, not audit it.
-    """
-    explicit_nulls: dict[str, int] = {}
-    present: dict[str, int] = {}
-    for rec in records:
-        for k, v in rec.items():
-            present[k] = present.get(k, 0) + 1
-            if v is None:
-                explicit_nulls[k] = explicit_nulls.get(k, 0) + 1
-    if set(present) != set(df.columns):
-        return False
-    n = len(records)
-    for col in df.columns:
-        # A missing key and an explicit null both become null; anything beyond that was lost in coercion.
-        if df[col].null_count() != explicit_nulls.get(col, 0) + (n - present[col]):
-            return False
-    # Null counts cannot see changes inside structs and lists, so compare nested columns value by value.
-    for col in df.columns:
-        if df[col].dtype.is_nested():
-            for orig, out in zip((rec.get(col) for rec in records), df[col].to_list(), strict=True):
-                if not _nested_value_kept(orig, out):
-                    return False
-    return True
-
-
-def _json_nesting_exceeds(records: list[dict[str, Any]], limit: int) -> bool:
-    """True when any record holds containers nested more than ``limit`` levels deep.
-
-    Iterative on purpose: very deep JSON overflows Polars' native stack (killing the process) and Python's
-    recursion limit, so the depth is measured before either sees it.
-    """
-    stack: list[tuple[Any, int]] = [(rec, 0) for rec in records]
-    while stack:
-        value, depth = stack.pop()
-        if isinstance(value, dict):
-            children: Any = value.values()
-        elif isinstance(value, list):
-            children = value
-        else:
-            continue
-        if depth >= limit:
-            return True
-        stack.extend((child, depth + 1) for child in children)
-    return False
-
-
-def _nested_value_kept(orig: Any, out: Any) -> bool:
-    """True when ``out`` (read back from Polars) still carries the JSON value ``orig``."""
-    if orig is None:
-        return out is None
-    if isinstance(orig, dict):
-        if not isinstance(out, dict):
-            return False
-        if not all(_nested_value_kept(v, out.get(k)) for k, v in orig.items()):
-            return False
-        # Struct fields added from other rows must stay null for this row.
-        return all(v is None for k, v in out.items() if k not in orig)
-    if isinstance(orig, list):
-        if not isinstance(out, list) or len(out) != len(orig):
-            return False
-        return all(_nested_value_kept(o, v) for o, v in zip(orig, out, strict=True))
-    if out is None or isinstance(out, (dict, list)):
-        return False
-    if isinstance(orig, float) and isinstance(out, float) and math.isnan(orig) and math.isnan(out):
-        return True
-    if out == orig:
-        return True
-    # A scalar carried as text is kept, as for top-level mixed int/str columns.
-    return isinstance(out, str) and not isinstance(orig, str)
 
 
 async def _empty_receive() -> dict[str, Any]:
@@ -643,29 +567,19 @@ def create_app(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Row count {len(payload.records)} exceeds sync API ceiling of {max_sync_rows:,d} rows.",
             )
-        if await run_in_threadpool(_json_nesting_exceeds, payload.records, MAX_JSON_NESTING_DEPTH):
+        try:
+            # Every record is scanned for the schema, and any value Polars would null or rewrite is refused.
+            df = await run_in_threadpool(records_to_frame, payload.records, MAX_JSON_NESTING_DEPTH)
+        except RecordNestingError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"JSON records nest deeper than {MAX_JSON_NESTING_DEPTH} levels.",
-            )
-        try:
-            df = await run_in_threadpool(
-                # Scan every record for the schema: a key that first appears after row 100 must not be
-                # dropped or rejected. strict=True keeps mixed-type columns a loud 400, never a silent cast.
-                lambda: pl.DataFrame(payload.records, infer_schema_length=None, strict=True)
-                if payload.records
-                else pl.DataFrame()
-            )
-        except Exception as exc:
+            ) from exc
+        except LossyRecordsError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Malformed or incompatible JSON record types.",
             ) from exc
-        if not await run_in_threadpool(_json_frame_is_lossless, payload.records, df):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Malformed or incompatible JSON record types.",
-            )
         canonical_bytes = json.dumps(payload.records, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
         receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, canonical_bytes, False)

@@ -5,8 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-import polars as pl
-
+from silentdrift._records import records_to_frame
 from silentdrift.baseline import BaselineBundle
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
@@ -27,9 +26,13 @@ def dlt_validate_resource(
     baseline: BaselineBundle | None = None,
     column_mapping: ColumnMapping | None = None,
 ) -> Iterator[dict[str, Any]]:
-    """Buffer and validate a dlt resource batch before warehouse load (including 0-row batches)."""
+    """Buffer and validate a dlt resource batch before warehouse load (including 0-row batches).
+
+    Raises ``LossyRecordsError`` (a ``ValueError``), whatever ``raise_on_refusal`` says, when the records cannot
+    become a frame without values being nulled or rewritten: the firewall must audit the rows that will be loaded.
+    """
     batch = list(records)
-    df = pl.DataFrame(batch, infer_schema_length=None, strict=False) if batch else pl.DataFrame()
+    df = records_to_frame(batch)
     fw = SilentDriftFirewall(actor_key_prefix="dlt-adapter", column_mapping=column_mapping)
     fw.evaluate_dataframe(
         df,
