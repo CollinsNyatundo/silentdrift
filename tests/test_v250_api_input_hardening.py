@@ -439,3 +439,35 @@ def test_http_opens_use_hardened_client() -> None:
     opts = _uris._harden_http_options({})
     assert opts["allow_redirects"] is False
     assert opts["get_client"] is _uris._ssrf_safe_get_client
+
+
+# Value: protects=IPv6 addresses that carry a private IPv4 (NAT64, IPv4-compatible, 6to4, Teredo, mapped) are
+# refused, and ones carrying a public IPv4 still pass; fails_when=the check trusts ipaddress.is_global for IPv6
+# transition forms; why_new=other SSRF tests use plain IPv4 or loopback; seam=none; no_claim=operator-chosen NAT64
+# prefixes (RFC 6052 network-specific), which no static check can recognise
+@pytest.mark.parametrize(
+    ("address", "allowed"),
+    [
+        ("64:ff9b::a9fe:a9fe", False),  # NAT64 of 169.254.169.254 (cloud metadata)
+        ("64:ff9b::7f00:1", False),  # NAT64 of 127.0.0.1
+        ("64:ff9b::a00:5", False),  # NAT64 of 10.0.0.5
+        ("::a9fe:a9fe", False),  # IPv4-compatible 169.254.169.254
+        ("::7f00:1", False),  # IPv4-compatible 127.0.0.1
+        ("64:ff9b:1::a00:1", False),  # local-use NAT64
+        ("2002:a9fe:a9fe::1", False),  # 6to4 of 169.254.169.254
+        ("2001:0:4136:e378:8000:63bf:3fff:fdd2", False),  # Teredo
+        ("::ffff:10.0.0.1", False),
+        ("::1", False),
+        ("::", False),
+        ("64:ff9b::808:808", True),  # NAT64 of 8.8.8.8
+        ("::ffff:8.8.8.8", True),
+        ("2606:4700:4700::1111", True),
+        ("8.8.8.8", True),
+    ],
+)
+def test_ssrf_check_judges_ipv4_embedded_in_ipv6(address: str, allowed: bool) -> None:
+    if allowed:
+        _uris._require_public_ip(address, "http://example.test/x")
+    else:
+        with pytest.raises(ValueError, match="Blocked non-public IP"):
+            _uris._require_public_ip(address, "http://example.test/x")

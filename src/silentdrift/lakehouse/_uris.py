@@ -35,9 +35,44 @@ def _validate_http_uri_safe(uri: str) -> None:
         _require_public_ip(str(info[4][0]), uri)
 
 
+_NAT64_WELL_KNOWN = ipaddress.IPv6Network("64:ff9b::/96")  # RFC 6052; the stdlib reports it global
+_NAT64_LOCAL_USE = ipaddress.IPv6Network("64:ff9b:1::/48")  # RFC 8215; global on unpatched Pythons
+
+
+def _v4_is_public(ip: ipaddress.IPv4Address) -> bool:
+    return ip.is_global and not ip.is_multicast
+
+
+def _ip_is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """True only for a globally reachable address, including any IPv4 address an IPv6 address carries.
+
+    IPv4-mapped (``::ffff:0:0/96``), IPv4-compatible (``::/96``) and well-known NAT64 (``64:ff9b::/96``)
+    addresses stand for the IPv4 address in their low 32 bits, so they are judged by it: the stdlib reports
+    ``64:ff9b::a9fe:a9fe`` (NAT64 of 169.254.169.254) and ``::7f00:1`` as global. 6to4 and Teredo addresses
+    tunnel to embedded IPv4 addresses, so they are refused when any of those is not public.
+    """
+    if isinstance(ip, ipaddress.IPv4Address):
+        return _v4_is_public(ip)
+    if ip in _NAT64_LOCAL_USE:
+        return False
+    embedded = ip.ipv4_mapped
+    if embedded is None and (ip in _NAT64_WELL_KNOWN or 1 < int(ip) < 2**32):
+        embedded = ipaddress.IPv4Address(ip.packed[12:])
+    if embedded is not None:
+        return _v4_is_public(embedded)
+    tunneled: list[ipaddress.IPv4Address] = []
+    if ip.sixtofour is not None:
+        tunneled.append(ip.sixtofour)
+    if ip.teredo is not None:
+        tunneled.extend(ip.teredo)
+    if not all(_v4_is_public(t) for t in tunneled):
+        return False
+    return ip.is_global and not ip.is_multicast
+
+
 def _require_public_ip(ip_text: str, uri: str) -> None:
     ip_obj = ipaddress.ip_address(ip_text.split("%", 1)[0])
-    if not ip_obj.is_global or ip_obj.is_multicast:
+    if not _ip_is_public(ip_obj):
         raise ValueError(f"Blocked non-public IP address ({ip_obj}) resolved for URI '{uri}'.")
 
 
