@@ -14,6 +14,7 @@ All notable changes to SilentDrift are documented in this file.
   - The in-memory rate limiter stays fast when full. It evicts the least recently seen client in constant time, removes expired clients first, and no longer resets a busy client's limit during a flood from many addresses.
   - The 10 MB JSON cap now also applies when the API is mounted under a path prefix (`root_path`). In 2.4.1 the check compared the full URL path, so a prefixed JSON route had no body cap at all.
   - HTTP(S) lakehouse reads now check every resolved address at connect time, so a DNS record that changes between the safety check and the request (DNS rebinding) cannot reach private or metadata addresses.
+  - The HTTP(S) address check now judges IPv6 addresses by the IPv4 address they carry. Before, NAT64 (`64:ff9b::a9fe:a9fe`) and IPv4-compatible (`::7f00:1`) forms of private, loopback and metadata addresses passed, because Python reports those ranges as global. 6to4, Teredo and local-use NAT64 forms of private addresses are refused too, on every Python version.
 
 ## [2.4.1] - 2026-12-15
 ### Full-Codebase Security, Streaming, Crypto & Lakehouse Hardening (55 Bug Fixes)

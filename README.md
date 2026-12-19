@@ -7,7 +7,7 @@ Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permi
 **SilentDrift (`v2.5.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
 [![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.5.0-38BDF8)](https://pypi.org/project/silentdrift/)
-[![Tests](https://img.shields.io/badge/pytest-151%20passed%20%C2%B7%201%20skipped-10B981)](documentation/tests.md)
+[![Tests](https://img.shields.io/badge/pytest-166%20passed%20%C2%B7%201%20skipped-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](COMMERCIAL-LICENSE.md)
 
 ---
