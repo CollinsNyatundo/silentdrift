@@ -50,8 +50,11 @@
 ## v2.4.0 — Format-Agnostic Batch Streaming + Apache Hudi & Lance Gates (Completed)
 - [x] Format-agnostic `audit_batch_stream()` in `_streaming.py`, zero-JVM `hudi-rs` incremental commit gate (`silentdrift[hudi]`), and `pylance` incremental fragment diff gate (`silentdrift[lance]`).
 
-## v2.4.1 — Full-Codebase Security, Streaming, Crypto & Lakehouse Hardening (Current Release)
+## v2.4.1 — Full-Codebase Security, Streaming, Crypto & Lakehouse Hardening (Completed)
 - [x] Resolved all 55 audited bugs (`9` Critical, `28` Intermediate, `18` Normal): `sigstore>=4.0.0` `SigningContext.from_trust_config` + target/schema verification, X.509 SPKI binding + fail-closed CRL/CA checks + `SECP256R1` lock, SSRF `is_global`/`is_multicast` + `allow_redirects=False`, Delta DV & commit-log containment, PK recovery monotonic high-water mark, eager/streaming `--ml-baseline` parity, Redis Lua server `TIME` + threadpool offload + pre-auth IP rate limiting, `.bak` zip-bomb & bounds checks, and `action.yml` PEP 508 extras/inputs parity (`95` tests + `1` live-Redis = `96` tests, `>= 85%` branch coverage).
+
+## v2.5.0 — API Input Hardening for the Sidecar and HTTP Lakehouse Reads (Current Release)
+- [x] Streamed request-body cap (`413` for chunked and multipart bodies), JSON late-column inference past row 100, `400` for nested-value coercion and for records nested deeper than 32 levels, O(1) LRU rate-limit eviction with expired keys first, and connect-time DNS-rebinding refusal for HTTP(S) lakehouse reads (`124` tests + `1` live-Redis = `125` tests, `>= 85%` branch coverage).
 
 ## Standalone Web Frontier
 - [x] Shipped standalone [`CollinsNyatundo/silentdrift-web`](https://github.com/CollinsNyatundo/silentdrift-web) (live at [`https://collinsnyatundo.github.io/silentdrift-web/`](https://collinsnyatundo.github.io/silentdrift-web/)) 2-crate Rust/WASM workspace (`silentdrift-core-rs` + `silentdrift-wasm`) + Web Worker `File.slice()` streaming + shared `spec/detectors_v1.json` parity suite (`8/8` Rust tests, `19/19` audit bugs resolved).

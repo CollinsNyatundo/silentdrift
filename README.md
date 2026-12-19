@@ -4,10 +4,10 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v2.4.1`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v2.5.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.4.1-38BDF8)](https://pypi.org/project/silentdrift/2.4.1/)
-[![Tests](https://img.shields.io/badge/pytest-96%2F96%20passing-10B981)](documentation/tests.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.5.0-38BDF8)](https://pypi.org/project/silentdrift/)
+[![Tests](https://img.shields.io/badge/pytest-124%20passed%20%C2%B7%201%20skipped-10B981)](documentation/tests.md)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](COMMERCIAL-LICENSE.md)
 
 ---
@@ -130,7 +130,7 @@ silentdrift gate hudi ./lake/orders_hudi --start-timestamp 20260101000000 --max-
 ```bash
 pip install silentdrift
 ```
-Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/2.4.1/)
+Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrift/)
 
 ### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
