@@ -13,7 +13,7 @@ import time
 import uuid
 from collections import OrderedDict, deque
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import polars as pl
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
@@ -102,39 +102,51 @@ class HealthDTO(BaseModel):
     version: str
 
 
+class BodyCap(NamedTuple):
+    """A request-body byte limit plus the 413 body a route has always returned (key and message)."""
+
+    max_bytes: int
+    error_key: str
+    message: str
+
+    def response(self) -> JSONResponse:
+        return JSONResponse(status_code=status.HTTP_413_CONTENT_TOO_LARGE, content={self.error_key: self.message})
+
+
 class _BodyTooLarge(HTTPException):
-    def __init__(self) -> None:
-        super().__init__(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail="Request body exceeds the size limit.",
-        )
+    def __init__(self, cap: BodyCap) -> None:
+        super().__init__(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=cap.message)
+        self.cap = cap
+
+
+def _route_path(scope: Any) -> str:
+    """The request path relative to the app, so a prefix (root_path) does not hide a route's own cap."""
+    path: str = scope.get("path", "")
+    root: str = scope.get("root_path", "").rstrip("/")
+    if root and path.startswith(root) and (len(path) == len(root) or path[len(root)] == "/"):
+        return path[len(root) :] or "/"
+    return path
 
 
 class RequestBodySizeLimitMiddleware:
     """Pure-ASGI body cap that counts received bytes, so chunked or understated bodies cannot bypass it."""
 
-    def __init__(self, app: Any, max_body_size: int, path_limits: dict[str, int] | None = None) -> None:
+    def __init__(self, app: Any, default_cap: BodyCap, path_caps: dict[str, BodyCap] | None = None) -> None:
         self.app = app
-        self.max_body_size = max_body_size
-        self.path_limits = dict(path_limits or {})
-
-    async def _reject(self, send: Any) -> None:
-        response = JSONResponse(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            content={"error": "Request body exceeds the size limit."},
-        )
-        await response({"type": "http"}, _empty_receive, send)
+        self.default_cap = default_cap
+        self.path_caps = dict(path_caps or {})
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        limit = self.path_limits.get(scope.get("path", ""), self.max_body_size)
+        cap = self.path_caps.get(_route_path(scope), self.default_cap)
+        limit = cap.max_bytes
         for name, value in scope.get("headers") or []:
             if name.lower() == b"content-length":
                 if not value.isdigit() or int(value) > limit:
-                    await self._reject(send)
+                    await cap.response()({"type": "http"}, _empty_receive, send)
                     return
 
         received = 0
@@ -146,7 +158,7 @@ class RequestBodySizeLimitMiddleware:
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > limit:
-                    raise _BodyTooLarge()
+                    raise _BodyTooLarge(cap)
             return message
 
         async def tracking_send(message: Any) -> None:
@@ -159,7 +171,7 @@ class RequestBodySizeLimitMiddleware:
             await self.app(scope, limited_receive, tracking_send)
         except _BodyTooLarge:
             if not response_started:
-                await self._reject(send)
+                await cap.response()({"type": "http"}, _empty_receive, send)
 
 
 def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> bool:
@@ -451,11 +463,22 @@ def create_app(
     # Body cap (Vuln #38, #46): counts bytes actually received, so chunked bodies are bounded too.
     # Added before the http middleware below so it sits inside it: the 413 raised from receive() then
     # reaches FastAPI as an HTTPException (not wrapped by BaseHTTPMiddleware) and gets security headers.
+    # Each route keeps the 413 body it has always returned, so clients see no change in key or message.
     app.add_middleware(
         RequestBodySizeLimitMiddleware,
-        max_body_size=MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES,
-        path_limits={"/v1/validate/json": MAX_UPLOAD_BYTES},
+        default_cap=BodyCap(MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES, "detail", "Request body exceeds the size limit."),
+        path_caps={
+            "/v1/validate": BodyCap(
+                MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES, "detail", "Uploaded CSV exceeds 10 MB limit."
+            ),
+            "/v1/validate/json": BodyCap(MAX_UPLOAD_BYTES, "error", "JSON payload exceeds 10 MB limit."),
+        },
     )
+
+    @app.exception_handler(_BodyTooLarge)
+    async def body_too_large_handler(request: Request, exc: _BodyTooLarge) -> JSONResponse:
+        # A body that grows past its cap mid-stream must return the same 413 as a declared oversize one.
+        return exc.cap.response()
 
     @app.middleware("http")
     async def security_headers_and_query_guard(request: Request, call_next: Any) -> Any:

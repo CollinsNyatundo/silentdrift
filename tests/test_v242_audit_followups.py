@@ -1,4 +1,4 @@
-"""Regression tests for the v2.4.1 follow-up audit (body cap, JSON inference, rate limiter, DNS rebinding)."""
+"""Regression tests for the v2.5.0 API input hardening (body cap, JSON inference, rate limiter, DNS rebinding)."""
 
 from __future__ import annotations
 
@@ -12,8 +12,17 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.applications import Starlette
+from starlette.routing import Mount
 
-from silentdrift.api.app import MAX_UPLOAD_BYTES, SlidingWindowRateLimiter, _nested_value_kept, create_app
+from silentdrift.api.app import (
+    MAX_UPLOAD_BYTES,
+    MULTIPART_OVERHEAD_BYTES,
+    SlidingWindowRateLimiter,
+    _nested_value_kept,
+    _route_path,
+    create_app,
+)
 from silentdrift.lakehouse import _uris
 
 
@@ -74,6 +83,83 @@ def test_oversized_content_length_rejected_fast(tmp_path: Path) -> None:
         content=payload,
     )
     assert r.status_code == 413
+
+
+_BOUNDARY = "sdboundary"
+_MULTIPART_HEAD = (
+    f"--{_BOUNDARY}\r\nContent-Disposition: form-data; name=\"dataset_name\"\r\n\r\nok\r\n"
+    f"--{_BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.csv\"\r\n"
+    "Content-Type: text/csv\r\n\r\n"
+).encode()
+_OVER_EVERY_CAP = MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES + 1024 * 1024
+
+
+def _oversized_body(route: str, declared: bool) -> Any:
+    head = _MULTIPART_HEAD if route == "/v1/validate" else b""
+    if declared:
+        return head + b" " * _OVER_EVERY_CAP
+
+    def gen() -> Iterator[bytes]:
+        yield head
+        yield from _chunks(_OVER_EVERY_CAP)
+
+    return gen()
+
+
+# Value: protects=each route's 413 body keeps the key and message it returned before this release;
+# fails_when=the middleware or the mid-stream handler answers with a different key or message; why_new=other
+# cap tests check only the status code; seam=none; no_claim=413s raised by the routes' own row-count checks
+@pytest.mark.parametrize("declared", [True, False], ids=["content-length", "chunked"])
+@pytest.mark.parametrize(
+    ("route", "content_type", "expected"),
+    [
+        ("/v1/validate/json", "application/json", {"error": "JSON payload exceeds 10 MB limit."}),
+        ("/v1/validate", f"multipart/form-data; boundary={_BOUNDARY}", {"detail": "Uploaded CSV exceeds 10 MB limit."}),
+    ],
+    ids=["json", "upload"],
+)
+def test_413_body_matches_each_routes_previous_contract(
+    tmp_path: Path, route: str, content_type: str, expected: dict[str, str], declared: bool
+) -> None:
+    client, key = _client(tmp_path)
+    r = client.post(
+        route, headers={"X-API-Key": key, "Content-Type": content_type}, content=_oversized_body(route, declared)
+    )
+    assert r.status_code == 413
+    assert r.json() == expected
+    assert r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+# Value: protects=the exact 10 MB JSON cap still applies when the API is mounted under a path prefix;
+# fails_when=caps are matched on the raw path, so a prefix falls back to the 64 KB larger general cap;
+# why_new=other cap tests call the app at its root; seam=none; no_claim=proxies that rewrite paths themselves
+@pytest.mark.parametrize("declared", [True, False], ids=["content-length", "chunked"])
+def test_json_cap_holds_under_a_mount_prefix(tmp_path: Path, declared: bool) -> None:
+    client, key = _client(tmp_path)
+    parent = TestClient(Starlette(routes=[Mount("/sd", app=client.app)]), raise_server_exceptions=False)
+    size = MAX_UPLOAD_BYTES + 1024  # over the JSON cap, under the general cap
+    body: Any = b" " * size if declared else _chunks(size)
+    r = parent.post(
+        "/sd/v1/validate/json", headers={"X-API-Key": key, "Content-Type": "application/json"}, content=body
+    )
+    assert r.status_code == 413, r.text
+    assert r.json() == {"error": "JSON payload exceeds 10 MB limit."}
+
+
+@pytest.mark.parametrize(
+    ("path", "root_path", "expected"),
+    [
+        ("/sd/v1/validate/json", "/sd", "/v1/validate/json"),
+        ("/v1/validate/json", "/sd", "/v1/validate/json"),  # proxy already stripped the prefix
+        ("/sdx/v1/validate/json", "/sd", "/sdx/v1/validate/json"),  # prefix must end at a path segment
+        ("/sd", "/sd", "/"),
+        ("/sd/v1/validate/json", "/sd/", "/v1/validate/json"),  # trailing slash on root_path
+        ("/v1/validate/json", "/", "/v1/validate/json"),
+        ("/v1/validate/json", "", "/v1/validate/json"),
+    ],
+)
+def test_route_path_strips_only_a_whole_root_prefix(path: str, root_path: str, expected: str) -> None:
+    assert _route_path({"path": path, "root_path": root_path}) == expected
 
 
 def test_json_batch_keeps_columns_that_appear_after_row_100(tmp_path: Path) -> None:
