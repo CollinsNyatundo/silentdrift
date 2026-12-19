@@ -30,7 +30,7 @@
 - **Loading State:** Async streaming parse in worker threadpool (`run_in_threadpool`).
 - **Success State (`200 OK`):** Returns strict `ValidationReceiptDTO` (`receipt_id`, `tier`, `authenticity_score`, `findings`, `sha256_input_hash`).
 - **Quarantine State (`422 Unprocessable Entity` or `200` with `tier=TIER_3_HARD_REFUSAL` depending on `strict_mode`):** Returns receipt with refusal reason and offending row summary; logs immutable receipt to SQLite.
-- **Error States:** `401` (invalid/missing key), `403` (missing scope), `413` (payload > 10 MB), `429` (rate limit exceeded), `400` (malformed CSV), `500` (generic error + `correlation_id` only).
+- **Error States:** `401` (invalid/missing key), `403` (missing scope), `413` (body > 10 MB, chunked bodies included, or > 250,000 rows), `429` (rate limit exceeded), `400` (malformed CSV or JSON, JSON nested deeper than 32 levels, or JSON values that type unification would change), `500` (generic error + `correlation_id` only).
 
 ### Journey 3: Web Leaderboard Exploration
 `Landing` → `[Filter by Engine or Pathology]` → `[Click Cell to Inspect Exact Failure Trace]` → `[Switch to Evidential Receipt Tab]` → `[Inspect SHA-256 Proof & Detector Scores]`

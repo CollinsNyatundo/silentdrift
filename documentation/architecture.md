@@ -33,7 +33,7 @@
 
 ## Known Risks / Assumptions
 - **Compressed SQL Server `.bak` files:** `src/silentdrift/bak_extractor.py` supports both uncompressed and gzip/zlib-compressed MTF/MDF streams (since `v0.3.0`).
-- **Rate limiting:** `SlidingWindowRateLimiter` is process-local by default; multi-worker deployments should configure `SILENTDRIFT_REDIS_URL` with `silentdrift[redis]` (`RedisSlidingWindowRateLimiter`, fail-closed by default).
+- **Rate limiting:** `SlidingWindowRateLimiter` is process-local by default and holds at most 10,000 callers, evicting expired and then least recently seen callers in O(1); multi-worker deployments should configure `SILENTDRIFT_REDIS_URL` with `silentdrift[redis]` (`RedisSlidingWindowRateLimiter`, fail-closed by default).
 - **Regional single-ZIP merchants:** `_detect_zip_city_entropy_and_birthday_collisions` intentionally skips batches with `<3` cities to avoid false positives on local merchants.
 
 ## Related Documents

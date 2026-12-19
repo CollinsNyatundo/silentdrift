@@ -5,12 +5,13 @@ All notable changes to SilentDrift are documented in this file.
 ## [2.5.0] - 2026-12-19
 ### Safer API Input Handling for the Sidecar and HTTP Lakehouse Reads
 - **Changed:**
-  - Oversized request bodies are now refused with `413` while they stream in, including chunked uploads with no `Content-Length`, so a large body can no longer fill server memory. The `413` body is now `{"error": "Request body exceeds the size limit."}` for every route; it used to be a route-specific `detail` message.
+  - Oversized request bodies are now refused with `413` while they stream in, including chunked uploads with no `Content-Length`, so a large body can no longer fill server memory. Each route keeps the `413` body it returned before: `{"error": "JSON payload exceeds 10 MB limit."}` for `POST /v1/validate/json` and `{"detail": "Uploaded CSV exceeds 10 MB limit."}` for `POST /v1/validate`.
   - `POST /v1/validate/json` now refuses, with `400`, records nested deeper than 32 levels, and batches whose values Polars would change while building the frame (a struct field nulled, or a list of ints turned into a list of objects). The firewall no longer audits data that differs from what you sent.
 - **Fixed:**
   - JSON batches whose columns first appear after row 100 are now kept and audited, instead of failing with `400` (or being dropped silently on older Polars).
   - A JSON record nested about 800 levels deep no longer crashes the API process.
   - The in-memory rate limiter stays fast when full. It evicts the least recently seen client in constant time, removes expired clients first, and no longer resets a busy client's limit during a flood from many addresses.
+  - The 10 MB JSON cap now also applies when the API is mounted under a path prefix (`root_path`). In 2.4.1 the check compared the full URL path, so a prefixed JSON route had no body cap at all.
   - HTTP(S) lakehouse reads now check every resolved address at connect time, so a DNS record that changes between the safety check and the request (DNS rebinding) cannot reach private or metadata addresses.
 
 ## [2.4.1] - 2026-12-15
