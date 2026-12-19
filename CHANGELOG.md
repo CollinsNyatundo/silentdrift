@@ -6,7 +6,8 @@ All notable changes to SilentDrift are documented in this file.
 ### Safer API Input Handling for the Sidecar and HTTP Lakehouse Reads
 - **Changed:**
   - Oversized request bodies are now refused with `413` while they stream in, including chunked uploads with no `Content-Length`, so a large body can no longer fill server memory. Each route keeps the `413` body it returned before: `{"error": "JSON payload exceeds 10 MB limit."}` for `POST /v1/validate/json` and `{"detail": "Uploaded CSV exceeds 10 MB limit."}` for `POST /v1/validate`.
-  - `POST /v1/validate/json` now refuses, with `400`, records nested deeper than 32 levels, and batches whose values Polars would change while building the frame (a struct field nulled, or a list of ints turned into a list of objects). The firewall no longer audits data that differs from what you sent.
+  - `POST /v1/validate/json` now refuses, with `400`, records nested deeper than 32 levels, and batches whose values Polars would change while building the frame (a struct field nulled, a list of ints turned into a list of objects, or an integer above 2^53 rounded in a float column). Values that Polars turns into text are kept only when the text reads back as the same value. The firewall no longer audits data that differs from what you sent.
+  - `dlt_validate_resource()` now raises `LossyRecordsError` (a `ValueError`) before yielding the batch when its records cannot become a frame unchanged, whatever `raise_on_refusal` says. Before, it built the frame with `strict=False`, which turned values that did not fit their column into nulls without telling you, so the firewall audited different rows from the ones dlt then loaded.
 - **Fixed:**
   - JSON batches whose columns first appear after row 100 are now kept and audited, instead of failing with `400` (or being dropped silently on older Polars).
   - A JSON record nested about 800 levels deep no longer crashes the API process.
