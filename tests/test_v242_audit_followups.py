@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from silentdrift.api.app import MAX_UPLOAD_BYTES, SlidingWindowRateLimiter, create_app
+from silentdrift.api.app import MAX_UPLOAD_BYTES, SlidingWindowRateLimiter, _nested_value_kept, create_app
 from silentdrift.lakehouse import _uris
 
 
@@ -102,6 +102,66 @@ def test_json_batch_mixed_types_fail_loudly(tmp_path: Path) -> None:
     assert r.status_code == 400
 
 
+# Value: protects=nested values that Polars rewrites during type unification are refused, not audited;
+# fails_when=the lossless check compares only top-level nulls; why_new=mixed-type test covers top-level columns
+# only; seam=none; no_claim=coercion inside the drift audit itself
+@pytest.mark.parametrize(
+    "records",
+    [
+        [{"a": {"x": 1}}] * 3 + [{"a": {"x": {"y": 1}}}],  # struct field int nulled by later object
+        [{"a": [1, 2]}] * 3 + [{"a": [{"k": 1}]}],  # list of ints rewritten as list of structs
+    ],
+    ids=["struct-field-nulled", "list-items-rewritten"],
+)
+def test_json_batch_nested_coercion_fails_loudly(tmp_path: Path, records: list[dict[str, Any]]) -> None:
+    client, key = _client(tmp_path)
+    r = client.post(
+        "/v1/validate/json",
+        headers={"X-API-Key": key},
+        json={"dataset_name": "nested", "records": records},
+    )
+    assert r.status_code == 400, r.text
+
+
+# Value: protects=the nested-value comparator accepts kept values and rejects every rewrite shape;
+# fails_when=a branch of _nested_value_kept is inverted or dropped; why_new=the endpoint tests reach only two
+# shapes; seam=none (module-level helper used by the endpoint); no_claim=which shapes Polars actually produces
+@pytest.mark.parametrize(
+    ("orig", "out", "kept"),
+    [
+        ({"x": 1}, {"x": 1, "y": None}, True),  # field added from another row stays null
+        ({"x": 1}, {"x": 1, "y": 2}, False),  # added field carries a value this row never had
+        ({"x": 1}, [1], False),
+        ([1, 2], [1], False),  # length changed
+        ([1, 2], (1, 2), False),
+        (float("nan"), float("nan"), True),
+        (1, 1.0, True),
+        (1, "1", True),  # scalar carried as text
+        ("a", "b", False),
+        (1, None, False),
+        (None, 0, False),
+    ],
+)
+def test_nested_value_comparator(orig: Any, out: Any, kept: bool) -> None:
+    assert _nested_value_kept(orig, out) is kept
+
+
+# Value: protects=a JSON batch with explicit nulls and missing keys is accepted, not refused as lossy;
+# fails_when=the lossless check miscounts explicit nulls or missing keys; why_new=other JSON tests send no
+# null values; seam=none; no_claim=null-handling inside the drift audit itself
+def test_json_batch_with_explicit_nulls_and_missing_keys_is_accepted(tmp_path: Path) -> None:
+    client, key = _client(tmp_path)
+    records: list[dict[str, Any]] = [{"sku": f"S{i}", "note": None if i % 3 == 0 else "ok"} for i in range(120)]
+    records += [{"sku": "S-no-note"}, {"sku": "S-empty", "note": None, "flag": None}]
+    r = client.post(
+        "/v1/validate/json",
+        headers={"X-API-Key": key},
+        json={"dataset_name": "nulls", "records": records},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["row_count"] == 122
+
+
 def test_rate_limiter_table_stays_bounded_and_fast() -> None:
     rl = SlidingWindowRateLimiter(max_requests=5, window_seconds=60, max_keys=1_000)
     t0 = time.perf_counter()
@@ -132,6 +192,21 @@ def test_rate_limiter_still_enforces_limit() -> None:
     rl = SlidingWindowRateLimiter(max_requests=2, window_seconds=60)
     assert rl.check("k") and rl.check("k")
     assert not rl.check("k")
+
+
+# Value: protects=keys whose window has expired are evicted before any live key; fails_when=the expiry sweep in
+# _evict is removed or inverted, so stale keys fill the table; why_new=other limiter tests run inside one window;
+# seam=none; no_claim=wall-clock behavior (monotonic clock is faked)
+def test_rate_limiter_evicts_expired_keys_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr("silentdrift.api.app.time.monotonic", lambda: clock[0])
+    rl = SlidingWindowRateLimiter(max_requests=5, window_seconds=10, max_keys=3)
+    for k in ("a", "b", "c"):
+        assert rl.check(k)
+    clock[0] = 100.0
+    assert rl.check("d")
+    # a, b and c are all outside the window, so the sweep drops them, not only enough to fit the cap.
+    assert list(rl._hits) == ["d"]
 
 
 def test_resolver_rejects_rebound_private_address(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -161,10 +162,11 @@ class RequestBodySizeLimitMiddleware:
 
 
 def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> bool:
-    """True when the frame has every input key and no value turned into null during type coercion.
+    """True when the frame has every input key and no value was lost or rewritten during type coercion.
 
     Polars can null out values whose type does not fit the inferred column type (for example integers in a
-    column that later holds an object), even with strict=True. A firewall must refuse that, not audit it.
+    column that later holds an object), even with strict=True, and inside structs and lists it can also rewrite
+    them (a list of ints becomes a list of structs). A firewall must refuse that, not audit it.
     """
     explicit_nulls: dict[str, int] = {}
     present: dict[str, int] = {}
@@ -180,7 +182,38 @@ def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> 
         # A missing key and an explicit null both become null; anything beyond that was lost in coercion.
         if df[col].null_count() != explicit_nulls.get(col, 0) + (n - present[col]):
             return False
+    # Null counts cannot see changes inside structs and lists, so compare nested columns value by value.
+    for col in df.columns:
+        if df[col].dtype.is_nested():
+            for orig, out in zip((rec.get(col) for rec in records), df[col].to_list(), strict=True):
+                if not _nested_value_kept(orig, out):
+                    return False
     return True
+
+
+def _nested_value_kept(orig: Any, out: Any) -> bool:
+    """True when ``out`` (read back from Polars) still carries the JSON value ``orig``."""
+    if orig is None:
+        return out is None
+    if isinstance(orig, dict):
+        if not isinstance(out, dict):
+            return False
+        if not all(_nested_value_kept(v, out.get(k)) for k, v in orig.items()):
+            return False
+        # Struct fields added from other rows must stay null for this row.
+        return all(v is None for k, v in out.items() if k not in orig)
+    if isinstance(orig, list):
+        if not isinstance(out, list) or len(out) != len(orig):
+            return False
+        return all(_nested_value_kept(o, v) for o, v in zip(orig, out, strict=True))
+    if out is None or isinstance(out, (dict, list)):
+        return False
+    if isinstance(orig, float) and isinstance(out, float) and math.isnan(orig) and math.isnan(out):
+        return True
+    if out == orig:
+        return True
+    # A scalar carried as text is kept, as for top-level mixed int/str columns.
+    return isinstance(out, str) and not isinstance(orig, str)
 
 
 async def _empty_receive() -> dict[str, Any]:
