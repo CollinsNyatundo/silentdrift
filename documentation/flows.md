@@ -18,7 +18,7 @@ Only load-bearing flows touching permissions, data integrity, or audit side effe
 
 ## Flow 1b: Pre-Ingestion JSON Batch Validation (`POST /v1/validate/json`)
 - **Actor:** Pipeline client holding `validate:write`.
-- **Authz & Validation:** Same `X-API-Key` + rate-limit + `validate:write` gate as Flow 1; validates request body against `JsonBatchValidateRequest` (`ConfigDict(extra="forbid")` rejecting mass-assignment fields with `422`) and enforces `MAX_SYNC_ROWS = 250,000` (`413`).
+- **Authz & Validation:** Same `X-API-Key` + rate-limit + `validate:write` gate as Flow 1; validates request body against `JsonBatchValidateRequest` (`ConfigDict(extra="forbid")` rejecting mass-assignment fields with `422`) and enforces `MAX_SYNC_ROWS = 250,000` (`413`). The body is capped at 10 MB while it streams in, chunked bodies included (`413`, `{"error": "JSON payload exceeds 10 MB limit."}`). Records nested deeper than 32 levels, and batches whose values Polars would null or rewrite while building the frame, are refused with `400`; the schema is inferred from every record, so columns that first appear after row 100 are kept.
 - **Side Effect:** Appends immutable SHA-256 receipt to `audit_receipts`.
 
 ## Flow 2: Audit Receipt Retrieval (`GET /v1/receipts/{receipt_id}`)

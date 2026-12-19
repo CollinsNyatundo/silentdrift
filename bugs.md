@@ -33,7 +33,7 @@
 - **BUG-035:** HTTP/HTTPS `fsspec` opens now enforce top-level `allow_redirects=False` (`src/silentdrift/lakehouse/_uris.py`).
 - **BUG-036:** `resolve_delta_dv_path()` now enforces local `table_uri` containment (`is_relative_to`) and rejects remote URI schemes on local tables (`src/silentdrift/lakehouse/_deletion_vectors.py`).
 - **BUG-037:** `recover_primary_keys()` now tracks `invalidated_anchors` and a monotonic high-water mark `max_valid_anchor_id` so swapped pages never emit `TIER_1_DETERMINISTIC` (`src/silentdrift/pk_recovery.py`).
-- **BUG-038:** `dlt_validate_resource()` now uses `pl.DataFrame(batch, infer_schema_length=None, strict=False)` (`src/silentdrift/integrations/pipeline_adapter.py`).
+- **BUG-038:** `dlt_validate_resource()` now uses `pl.DataFrame(batch, infer_schema_length=None, strict=False)` (`src/silentdrift/integrations/pipeline_adapter.py`). Superseded in v2.5.0: `strict=False` nulled mismatched values silently, so the adapter now uses `records_to_frame()` from `src/silentdrift/_records.py`, which keeps the full-record schema scan and refuses lossy batches.
 
 ### 🟡 Intermediate (28/28 Fixed — 2026-12-15)
 - **BUG-004:** `--ml-baseline` wired into `audit_files_streaming()` and `audit_parquet_files()` for full eager/streaming parity (`src/silentdrift/cli.py`, `src/silentdrift/lakehouse/_streaming.py`).
