@@ -10,7 +10,7 @@ import re
 import threading
 import time
 import uuid
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 
@@ -27,6 +27,7 @@ from silentdrift.observability import SilentDriftMetrics
 from silentdrift.storage import AuditStore, AuthenticatedCaller
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
+MULTIPART_OVERHEAD_BYTES = 64 * 1024  # room for multipart boundaries and form fields around the file
 MAX_SYNC_ROWS = 250_000              # 250k row hard ceiling per sync API call (Vuln #46)
 DATASET_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
 
@@ -99,38 +100,131 @@ class HealthDTO(BaseModel):
     version: str
 
 
+class _BodyTooLarge(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Request body exceeds the size limit.",
+        )
+
+
+class RequestBodySizeLimitMiddleware:
+    """Pure-ASGI body cap that counts received bytes, so chunked or understated bodies cannot bypass it."""
+
+    def __init__(self, app: Any, max_body_size: int, path_limits: dict[str, int] | None = None) -> None:
+        self.app = app
+        self.max_body_size = max_body_size
+        self.path_limits = dict(path_limits or {})
+
+    async def _reject(self, send: Any) -> None:
+        response = JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content={"error": "Request body exceeds the size limit."},
+        )
+        await response({"type": "http"}, _empty_receive, send)
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        limit = self.path_limits.get(scope.get("path", ""), self.max_body_size)
+        for name, value in scope.get("headers") or []:
+            if name.lower() == b"content-length":
+                if not value.isdigit() or int(value) > limit:
+                    await self._reject(send)
+                    return
+
+        received = 0
+        response_started = False
+
+        async def limited_receive() -> Any:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise _BodyTooLarge()
+            return message
+
+        async def tracking_send(message: Any) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, tracking_send)
+        except _BodyTooLarge:
+            if not response_started:
+                await self._reject(send)
+
+
+def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> bool:
+    """True when the frame has every input key and no value turned into null during type coercion.
+
+    Polars can null out values whose type does not fit the inferred column type (for example integers in a
+    column that later holds an object), even with strict=True. A firewall must refuse that, not audit it.
+    """
+    explicit_nulls: dict[str, int] = {}
+    present: dict[str, int] = {}
+    for rec in records:
+        for k, v in rec.items():
+            present[k] = present.get(k, 0) + 1
+            if v is None:
+                explicit_nulls[k] = explicit_nulls.get(k, 0) + 1
+    if set(present) != set(df.columns):
+        return False
+    n = len(records)
+    for col in df.columns:
+        # A missing key and an explicit null both become null; anything beyond that was lost in coercion.
+        if df[col].null_count() != explicit_nulls.get(col, 0) + (n - present[col]):
+            return False
+    return True
+
+
+async def _empty_receive() -> dict[str, Any]:
+    return {"type": "http.request", "body": b"", "more_body": False}
+
+
 class SlidingWindowRateLimiter:
-    """Thread-safe in-memory sliding-window rate limiter with bounded key eviction (Vuln #45)."""
+    """Thread-safe in-memory sliding-window rate limiter with bounded O(1) LRU key eviction (Vuln #45)."""
 
     def __init__(self, max_requests: int = 60, window_seconds: int = 60, max_keys: int = 10_000) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self.max_keys = max_keys
         self._lock = threading.Lock()
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        # Ordered by last hit: the front holds the least recently seen keys.
+        self._hits: OrderedDict[str, deque[float]] = OrderedDict()
 
-    def _evict_expired(self, cutoff: float) -> None:
-        stale = [k for k, q in self._hits.items() if not q or q[-1] < cutoff]
-        for k in stale:
-            del self._hits[k]
-        if len(self._hits) > self.max_keys:
-            # Evict oldest keys first
-            oldest = sorted(self._hits.items(), key=lambda item: item[1][-1] if item[1] else 0.0)
-            for k, _ in oldest[: len(self._hits) - self.max_keys]:
-                del self._hits[k]
+    def _evict(self, cutoff: float) -> None:
+        # Drop expired keys from the front (amortized O(1)), then cap the table size.
+        while self._hits:
+            _, oldest = next(iter(self._hits.items()))
+            if oldest and oldest[-1] >= cutoff:
+                break
+            self._hits.popitem(last=False)
+        while len(self._hits) > self.max_keys:
+            self._hits.popitem(last=False)
 
     def check(self, key: str) -> bool:
         now = time.monotonic()
         cutoff = now - self.window_seconds
         with self._lock:
-            if len(self._hits) >= self.max_keys:
-                self._evict_expired(cutoff)
-            q = self._hits[key]
+            q = self._hits.get(key)
+            if q is None:
+                q = deque()
+                self._hits[key] = q
+            else:
+                self._hits.move_to_end(key)
             while q and q[0] < cutoff:
                 q.popleft()
             if len(q) >= self.max_requests:
                 return False
             q.append(now)
+            if len(self._hits) > self.max_keys:
+                self._evict(cutoff)
             return True
 
 
@@ -299,6 +393,15 @@ def create_app(
         allow_headers=["X-API-Key", "Content-Type"],
     )
 
+    # Body cap (Vuln #38, #46): counts bytes actually received, so chunked bodies are bounded too.
+    # Added before the http middleware below so it sits inside it: the 413 raised from receive() then
+    # reaches FastAPI as an HTTPException (not wrapped by BaseHTTPMiddleware) and gets security headers.
+    app.add_middleware(
+        RequestBodySizeLimitMiddleware,
+        max_body_size=MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES,
+        path_limits={"/v1/validate/json": MAX_UPLOAD_BYTES},
+    )
+
     @app.middleware("http")
     async def security_headers_and_query_guard(request: Request, call_next: Any) -> Any:
         lower_q = {k.lower() for k in request.query_params.keys()}
@@ -307,19 +410,6 @@ def create_app(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"error": "Credentials must be sent via X-API-Key header, never in URLs."},
             )
-        if request.url.path == "/v1/validate/json":
-            cl = request.headers.get("content-length")
-            if cl and cl.isdigit() and int(cl) > MAX_UPLOAD_BYTES:
-                return JSONResponse(
-                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                    content={"error": "JSON payload exceeds 10 MB limit."},
-                )
-            body = await request.body()
-            if len(body) > MAX_UPLOAD_BYTES:
-                return JSONResponse(
-                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                    content={"error": "JSON payload exceeds 10 MB limit."},
-                )
 
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = (
@@ -477,13 +567,22 @@ def create_app(
             )
         try:
             df = await run_in_threadpool(
-                lambda: pl.DataFrame(payload.records) if payload.records else pl.DataFrame()
+                # Scan every record for the schema: a key that first appears after row 100 must not be
+                # dropped or rejected. strict=True keeps mixed-type columns a loud 400, never a silent cast.
+                lambda: pl.DataFrame(payload.records, infer_schema_length=None, strict=True)
+                if payload.records
+                else pl.DataFrame()
             )
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Malformed or incompatible JSON record types.",
             ) from exc
+        if not await run_in_threadpool(_json_frame_is_lossless, payload.records, df):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Malformed or incompatible JSON record types.",
+            )
         canonical_bytes = json.dumps(payload.records, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
         receipt = await run_in_threadpool(fw.evaluate_dataframe, df, payload.dataset_name, canonical_bytes, False)

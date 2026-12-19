@@ -32,9 +32,54 @@ def _validate_http_uri_safe(uri: str) -> None:
     except OSError as exc:
         raise ValueError(f"Failed to resolve host '{host}': {exc}") from exc
     for info in infos:
-        ip_obj = ipaddress.ip_address(info[4][0])
-        if not ip_obj.is_global or ip_obj.is_multicast:
-            raise ValueError(f"Blocked non-public IP address ({ip_obj}) resolved for URI '{uri}'.")
+        _require_public_ip(str(info[4][0]), uri)
+
+
+def _require_public_ip(ip_text: str, uri: str) -> None:
+    ip_obj = ipaddress.ip_address(ip_text.split("%", 1)[0])
+    if not ip_obj.is_global or ip_obj.is_multicast:
+        raise ValueError(f"Blocked non-public IP address ({ip_obj}) resolved for URI '{uri}'.")
+
+
+_PUBLIC_ONLY_RESOLVER_CLS: Any = None
+
+
+def _public_only_resolver_cls(aiohttp: Any) -> Any:
+    """Build (once) an aiohttp resolver that re-checks every address at connect time.
+
+    The pre-flight check in _validate_http_uri_safe resolves the host once; aiohttp then resolves it
+    again to connect. A short-TTL DNS record could answer differently the second time (DNS rebinding),
+    so the addresses aiohttp will actually connect to are validated here as well.
+    """
+    global _PUBLIC_ONLY_RESOLVER_CLS
+    if _PUBLIC_ONLY_RESOLVER_CLS is None:
+
+        class _PublicOnlyResolver(aiohttp.ThreadedResolver):
+            async def resolve(self, host: str, port: int = 0, family: int = socket.AF_INET) -> Any:
+                results = await super().resolve(host, port, family)
+                for res in results:
+                    try:
+                        _require_public_ip(str(res["host"]), host)
+                    except ValueError as exc:
+                        raise OSError(str(exc)) from exc
+                return results
+
+        _PUBLIC_ONLY_RESOLVER_CLS = _PublicOnlyResolver
+    return _PUBLIC_ONLY_RESOLVER_CLS
+
+
+async def _ssrf_safe_get_client(**kwargs: Any) -> Any:
+    """fsspec HTTPFileSystem get_client hook: aiohttp session whose resolver refuses non-public IPs."""
+    aiohttp = importlib.import_module("aiohttp")
+    kwargs.pop("connector", None)
+    connector = aiohttp.TCPConnector(resolver=_public_only_resolver_cls(aiohttp)())
+    return aiohttp.ClientSession(connector=connector, **kwargs)
+
+
+def _harden_http_options(opts: dict[str, Any]) -> dict[str, Any]:
+    opts["allow_redirects"] = False
+    opts["get_client"] = _ssrf_safe_get_client
+    return opts
 
 
 def is_remote_uri(target: Path | str) -> bool:
@@ -85,7 +130,7 @@ def join_uri(base: Path | str, rel: str) -> str:
 def _open_via_fsspec(uri: str, storage_options: dict[str, Any] | None = None) -> IO[bytes] | None:
     opts = dict(storage_options or {})
     if urlparse(uri).scheme.lower() in _HTTP_SCHEMES:
-        opts["allow_redirects"] = False
+        _harden_http_options(opts)
     try:
         fsspec = importlib.import_module("fsspec")
         of = fsspec.open(uri, mode="rb", **opts)
@@ -177,7 +222,7 @@ def open_pyarrow_parquet(
     opts = dict(storage_options or {})
     if urlparse(norm).scheme.lower() in _HTTP_SCHEMES:
         _validate_http_uri_safe(norm)
-        opts["allow_redirects"] = False
+        _harden_http_options(opts)
 
     try:
         fsspec = importlib.import_module("fsspec")
