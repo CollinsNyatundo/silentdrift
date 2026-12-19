@@ -3,225 +3,1226 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SilentDrift v2.5.1 — Cross-Engine Silent-Corruption Leaderboard & Forensic Console</title>
+  <title>SilentDrift v2.5.1 — Data-Integrity Firewall &amp; Forensic Console</title>
+  <meta name="description" content="O(N) financial & ML data-integrity firewall. Cross-engine chaos leaderboard across 5 engines, 100.7M-row streaming benchmarks, binary MDF forensics, and SHA-256/DSSE receipts." />
   <style>
     :root {
-      --bg: #0A0D12; --surface: #11161F; --border: #1E2736;
-      --text: #F1F5F9; --muted: #94A3B8; --accent: #38BDF8;
-      --pass: #10B981; --warn: #F59E0B; --fail: #EF4444;
+      --bg: #06090F;
+      --bg-elev: #0B1018;
+      --surface: #0F1622;
+      --surface-hover: #141D2D;
+      --border: #1C2636;
+      --border-strong: #2A384F;
+      --text: #F1F5F9;
+      --text-soft: #CBD5E1;
+      --muted: #8494AB;
+      --accent: #38BDF8;
+      --accent-soft: rgba(56, 189, 248, 0.12);
+      --accent-border: rgba(56, 189, 248, 0.35);
+      --pass: #10B981;
+      --pass-soft: rgba(16, 185, 129, 0.12);
+      --pass-border: rgba(16, 185, 129, 0.32);
+      --warn: #F59E0B;
+      --warn-soft: rgba(245, 158, 11, 0.12);
+      --warn-border: rgba(245, 158, 11, 0.32);
+      --fail: #EF4444;
+      --fail-soft: rgba(239, 68, 68, 0.12);
+      --fail-border: rgba(239, 68, 68, 0.32);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --mono: ui-monospace, SFMono-Regular, "Cascadia Code", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
+
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
-    .container { max-width: 1240px; margin: 0 auto; padding: 32px 20px 64px; }
-    header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 1px solid var(--border); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
-    h1 { margin: 0; font-size: 1.75rem; letter-spacing: -0.02em; }
-    .subtitle { color: var(--muted); margin: 6px 0 0; font-size: 0.95rem; }
-    .badge { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); }
-    .tabs { display: flex; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
-    .tab-btn { background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 0.88rem; font-weight: 600; }
-    .tab-btn.active { color: var(--text); border-color: var(--accent); background: rgba(56,189,248,0.12); }
-    .tab-panel { display: none; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.14), transparent 65%),
+        radial-gradient(ellipse 50% 35% at 88% 8%, rgba(16, 185, 129, 0.08), transparent 60%),
+        radial-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 24px 24px;
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--accent); text-decoration: none; transition: color 0.15s ease; }
+    a:hover { color: #7DD3FC; }
+
+    /* Top Nav */
+    .topnav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(6, 9, 15, 0.82);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topnav-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1rem;
+      letter-spacing: -0.02em;
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(56,189,248,0.2), rgba(16,185,129,0.18));
+      border: 1px solid var(--accent-border);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .version-pill {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent-border);
+      color: var(--accent);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-link {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--muted);
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      transition: all 0.15s ease;
+    }
+    .nav-link:hover { color: var(--text); background: var(--surface); }
+    .nav-link.highlight {
+      color: var(--pass);
+      background: var(--pass-soft);
+      border: 1px solid var(--pass-border);
+    }
+    .nav-link.highlight:hover { color: #34D399; }
+
+    /* Main Container */
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 36px 24px 72px;
+    }
+
+    /* Hero */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 28px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      width: fit-content;
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--text-soft);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+    .dot-live {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--pass);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    }
+    .hero h1 {
+      margin: 0;
+      font-size: clamp(1.9rem, 3.6vw, 2.75rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      max-width: 820px;
+      background: linear-gradient(180deg, #F8FAFC 0%, #B8C7DC 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero-sub {
+      margin: 0;
+      max-width: 760px;
+      font-size: 1rem;
+      color: var(--muted);
+    }
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .cmd-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: #0B0F17;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 9px 12px 9px 14px;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      color: var(--text);
+    }
+    .cmd-prompt { color: var(--accent); user-select: none; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border-radius: var(--radius-sm);
+      padding: 9px 15px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      transition: all 0.15s ease;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: #3A4D6B; color: var(--text); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #04101B;
+    }
+    .btn-primary:hover { background: #7DD3FC; border-color: #7DD3FC; color: #04101B; }
+    .btn-copy {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-family: var(--mono);
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-copy:hover { color: var(--text); border-color: var(--accent-border); }
+    .btn-copy.copied { color: var(--pass); border-color: var(--pass-border); background: var(--pass-soft); }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+    .kpi-card {
+      position: relative;
+      background: linear-gradient(180deg, rgba(15, 22, 34, 0.94) 0%, rgba(11, 16, 24, 0.94) 100%);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 18px 16px;
+      overflow: hidden;
+    }
+    .kpi-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background: var(--kpi-accent, var(--accent));
+      opacity: 0.75;
+    }
+    .kpi-label {
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 1.85rem;
+      font-weight: 700;
+      margin-top: 8px;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .kpi-sub {
+      color: var(--muted);
+      font-size: 0.8rem;
+      margin-top: 6px;
+    }
+
+    /* Segmented Tabs */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 5px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text-soft); background: rgba(255, 255, 255, 0.03); }
+    .tab-btn.active {
+      color: var(--text);
+      background: var(--surface);
+      border-color: var(--accent-border);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+    }
+    .status-meta {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .tab-panel { display: none; animation: fadeIn 0.2s ease; }
     .tab-panel.active { display: block; }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
-    .kpi-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
-    .kpi-val { font-family: ui-monospace, monospace; font-size: 1.55rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
-    .kpi-sub { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
-    h2 { font-size: 1.15rem; margin: 20px 0 12px; letter-spacing: -0.01em; }
-    table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-    th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--border); font-size: 0.88rem; }
-    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; background: #0E131B; }
-    .mono { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-    .pill { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; font-family: ui-monospace, monospace; }
-    .pill-fail { background: rgba(239,68,68,0.16); color: var(--fail); border: 1px solid rgba(239,68,68,0.35); }
-    .pill-pass { background: rgba(16,185,129,0.16); color: var(--pass); border: 1px solid rgba(16,185,129,0.35); }
-    .pill-warn { background: rgba(245,158,11,0.16); color: var(--warn); border: 1px solid rgba(245,158,11,0.35); }
-    .meta { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
-    pre { background: #0D1117; border: 1px solid var(--border); border-radius: 8px; padding: 16px; overflow-x: auto; font-size: 0.8rem; color: #E2E8F0; }
-    .autopsy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
-    footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-    a { color: var(--accent); text-decoration: none; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Surface Cards */
+    .panel-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .panel-title { margin: 0; font-size: 1.08rem; letter-spacing: -0.01em; }
+    .panel-desc { margin: 4px 0 0; font-size: 0.84rem; color: var(--muted); }
+
+    /* Filter Chips */
+    .filter-group { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filter-chip {
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elev);
+      color: var(--muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .filter-chip:hover { color: var(--text); }
+    .filter-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-border);
+      color: var(--accent);
+    }
+
+    /* Bar Chart Rows */
+    .bars-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .bar-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+    }
+    .bar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .bar-name { font-weight: 600; font-size: 0.88rem; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .bar-ver { font-family: var(--mono); font-size: 0.7rem; color: var(--muted); font-weight: 500; }
+    .bar-pct { font-family: var(--mono); font-size: 0.92rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .bar-track {
+      height: 8px;
+      border-radius: 999px;
+      background: #172030;
+      overflow: hidden;
+      display: flex;
+    }
+    .bar-fill-fail { background: linear-gradient(90deg, #DC2626, #EF4444); height: 100%; }
+    .bar-fill-pass { background: linear-gradient(90deg, #059669, #10B981); height: 100%; }
+    .bar-fill-accent { background: linear-gradient(90deg, #0284C7, #38BDF8); height: 100%; }
+    .bar-foot {
+      margin-top: 7px;
+      font-size: 0.76rem;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    table { width: 100%; border-collapse: collapse; background: var(--bg-elev); }
+    th, td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.84rem;
+      vertical-align: top;
+    }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.03); }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      background: #0A0F17;
+      white-space: nowrap;
+    }
+    .path-name { font-weight: 600; color: var(--text); }
+    .path-sub { font-size: 0.76rem; color: var(--muted); margin-top: 3px; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .meta { color: var(--muted); font-size: 0.73rem; margin-top: 5px; line-height: 1.35; }
+    .cell-dim { opacity: 0.28; }
+
+    /* Pills */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      font-family: var(--mono);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .pill-fail { background: var(--fail-soft); color: #F87171; border: 1px solid var(--fail-border); }
+    .pill-pass { background: var(--pass-soft); color: #34D399; border: 1px solid var(--pass-border); }
+    .pill-warn { background: var(--warn-soft); color: #FBBF24; border: 1px solid var(--warn-border); }
+    .pill-info { background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); }
+
+    /* Scale Highlight */
+    .callout {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 16px;
+      align-items: center;
+      background: linear-gradient(135deg, rgba(239, 68, 68, 0.08), rgba(15, 22, 34, 0.96));
+      border: 1px solid var(--fail-border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 720px) { .callout { grid-template-columns: 1fr; } }
+    .callout h3 { margin: 0 0 6px; font-size: 0.98rem; color: #FCA5A5; }
+    .callout p { margin: 0; font-size: 0.84rem; color: var(--text-soft); }
+    .scale-list { display: flex; flex-direction: column; gap: 10px; }
+    .scale-row {
+      display: grid;
+      grid-template-columns: minmax(210px, 1.4fr) minmax(140px, 1.2fr) repeat(3, minmax(95px, 0.65fr)) auto;
+      gap: 14px;
+      align-items: center;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 13px 16px;
+    }
+    @media (max-width: 960px) {
+      .scale-row { grid-template-columns: 1fr 1fr; }
+    }
+    .scale-stat-label { font-size: 0.68rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .scale-stat-val { font-family: var(--mono); font-size: 0.86rem; font-weight: 600; color: var(--text); }
+    .note-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+
+    /* Autopsy */
+    .autopsy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 14px;
+    }
+    .autopsy-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+    }
+    .composition-bar {
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: #172030;
+      margin: 10px 0 8px;
+    }
+    .comp-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); }
+    .comp-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+
+    /* Receipts */
+    .receipt-summary {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .rs-item {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+    }
+    .json-shell {
+      position: relative;
+      background: #080C12;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .json-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #0B1018;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    pre.json-view {
+      margin: 0;
+      padding: 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.8rem;
+      line-height: 1.55;
+      color: #E2E8F0;
+      max-height: 520px;
+    }
+    .tok-key { color: #7DD3FC; }
+    .tok-str { color: #86EFAC; }
+    .tok-num { color: #FCD34D; }
+    .tok-bool { color: #F472B6; }
+    .tok-null { color: #94A3B8; }
+
+    /* Bottom 2-col Deploy & Licensing */
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 16px;
+      margin-top: 28px;
+    }
+    @media (max-width: 900px) { .bottom-grid { grid-template-columns: 1fr; } }
+    .code-box {
+      margin: 12px 0 0;
+      background: #080C12;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      line-height: 1.55;
+      color: #E2E8F0;
+      overflow-x: auto;
+    }
+    .tier-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+    .tier-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 13px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .tier-name { font-size: 0.84rem; font-weight: 600; }
+    .tier-price { font-family: var(--mono); font-size: 0.82rem; color: var(--accent); font-weight: 700; }
+    .tier-sub { font-size: 0.74rem; color: var(--muted); }
+
+    /* Footer */
+    footer {
+      margin-top: 40px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.8rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .footer-links { display: flex; gap: 16px; flex-wrap: wrap; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <div>
-        <h1>SilentDrift — Data-Forensics &amp; Silent-Corruption Console</h1>
-        <p class="subtitle">Pre-ingestion financial &amp; ML data-integrity firewall · Cross-engine chaos leaderboard · Zero-SQL binary forensics</p>
+  <header class="topnav">
+    <div class="topnav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M12 2L4 5.6V11.4C4 16.5 7.4 21.1 12 22.5C16.6 21.1 20 16.5 20 11.4V5.6L12 2Z" stroke="#38BDF8" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M7.5 12H10L11.5 9L13.5 15L15 12H16.5" stroke="#10B981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>SilentDrift</span>
+        <span class="version-pill">v2.5.1</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link highlight" href="https://collinsnyatundo.github.io/silentdrift-web/" target="_blank" rel="noopener noreferrer">WASM Scanner ↗</a>
+        <a class="nav-link" href="https://github.com/marketplace/actions/silentdrift-data-integrity-gate" target="_blank" rel="noopener noreferrer">Marketplace</a>
+        <a class="nav-link" href="https://pypi.org/project/silentdrift/" target="_blank" rel="noopener noreferrer">PyPI</a>
+        <a class="nav-link" href="https://github.com/CollinsNyatundo/silentdrift" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <div class="eyebrow">
+        <span class="dot-live"></span>
+        <span id="eyebrow-text">Empirical Data-Integrity Console · 5 Engines Audited · 100.7M+ Rows Verified</span>
       </div>
-      <span class="badge" id="status-badge">v2.5.1 · Standalone Static Mode</span>
-    </header>
-
-    <section class="kpis" id="kpi-strip"></section>
-
-    <nav class="tabs" role="tablist" aria-label="Dashboard views">
-      <button class="tab-btn active" data-tab="matrix" role="tab" aria-selected="true">1. Cross-Engine Chaos Matrix</button>
-      <button class="tab-btn" data-tab="autopsy" role="tab" aria-selected="false">2. Sale_2019.bak Forensic Autopsy</button>
-      <button class="tab-btn" data-tab="receipts" role="tab" aria-selected="false">3. Evidential Receipt Inspector</button>
-    </nav>
-
-    <section id="tab-matrix" class="tab-panel active">
-      <h2 id="matrix-heading">Cross-Engine Silent-Corruption Chaos Matrix (Empirical Suite)</h2>
-      <div style="overflow-x:auto;">
-        <table>
-          <thead id="matrix-head">
-            <tr>
-              <th>Pathology</th>
-              <th>DuckDB</th>
-              <th>Polars</th>
-              <th>Pandas</th>
-              <th>SilentDrift Firewall</th>
-            </tr>
-          </thead>
-          <tbody id="matrix-body"></tbody>
-        </table>
+      <h1>Catch silent data corruption before it poisons your warehouse or model.</h1>
+      <p class="hero-sub">
+        O(N) streaming pre-ingestion firewall for CSV, Parquet, cloud URIs (<code>s3://</code>, <code>gs://</code>, <code>abfs://</code>), Apache Iceberg, Delta Lake, Hudi, and Lance. Verified with SHA-256 and DSSE Ed25519 / Sigstore attestations.
+      </p>
+      <div class="hero-actions">
+        <div class="cmd-chip">
+          <span class="cmd-prompt">$</span>
+          <span id="pip-cmd">pip install silentdrift</span>
+          <button class="btn-copy" data-copy="pip install silentdrift" type="button">Copy</button>
+        </div>
+        <a class="btn btn-primary" href="https://github.com/marketplace/actions/silentdrift-data-integrity-gate" target="_blank" rel="noopener noreferrer">Add GitHub Action @v2</a>
+        <a class="btn" href="https://collinsnyatundo.github.io/silentdrift-web/" target="_blank" rel="noopener noreferrer">Zero-Upload Browser Scanner</a>
       </div>
     </section>
 
+    <section class="kpi-grid" id="kpi-strip" aria-label="Headline metrics"></section>
+
+    <div class="tab-bar">
+      <div class="tabs" role="tablist" aria-label="Console views">
+        <button class="tab-btn active" data-tab="matrix" role="tab" aria-selected="true">Chaos Matrix</button>
+        <button class="tab-btn" data-tab="scale" role="tab" aria-selected="false">100M+ Scale Suite</button>
+        <button class="tab-btn" data-tab="autopsy" role="tab" aria-selected="false">Binary Autopsy</button>
+        <button class="tab-btn" data-tab="receipts" role="tab" aria-selected="false">Receipt Inspector</button>
+      </div>
+      <div class="status-meta" id="status-badge">Loading benchmark JSON...</div>
+    </div>
+
+    <!-- TAB 1: CHAOS MATRIX -->
+    <section id="tab-matrix" class="tab-panel active">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Silent Failure Rate by Engine</h2>
+            <p class="panel-desc">Percentage of the 5 empirical silent-corruption pathologies accepted without raising an error.</p>
+          </div>
+          <span class="pill pill-info" id="suite-meta-pill">5 engines × 5 pathologies</span>
+        </div>
+        <div class="bars-grid" id="engine-bars"></div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="matrix-heading">Cross-Engine Silent-Corruption Chaos Matrix</h2>
+            <p class="panel-desc">Side-by-side comparison of raw engine ingestion vs SilentDrift's pre-ingestion firewall verdict.</p>
+          </div>
+          <div class="filter-group" id="matrix-filters">
+            <button class="filter-chip active" data-filter="all" type="button">All outcomes</button>
+            <button class="filter-chip" data-filter="SILENT_CORRUPTION" type="button">Silent corruptions</button>
+            <button class="filter-chip" data-filter="LOUD_REFUSAL" type="button">Loud refusals</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead id="matrix-head"></thead>
+            <tbody id="matrix-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: 100M+ SCALE SUITE -->
+    <section id="tab-scale" class="tab-panel">
+      <div class="callout" id="needle-callout"></div>
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Real-World 20M–100M+ Row Streaming Benchmarks</h2>
+            <p class="panel-desc" id="scale-env-desc">Measured on isolated 2-vCPU Linux containers with bounded memory budgets.</p>
+          </div>
+          <span class="pill pill-pass">0 False Positives on Clean Suites</span>
+        </div>
+        <div class="scale-list" id="scale-list"></div>
+        <div class="note-box" id="scale-note"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: BINARY AUTOPSY -->
     <section id="tab-autopsy" class="tab-panel">
-      <h2>Zero-SQL Binary Autopsy — Sale_2019.bak (Raw 8 KB MDF Pages)</h2>
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Zero-SQL Binary Autopsy: Sale_2019.bak</h2>
+            <p class="panel-desc">Direct inspection of raw 8 KB SQL Server MDF heap pages without restoring a database engine.</p>
+          </div>
+          <span class="pill pill-fail" id="bak-sha-pill">SHA-256 loading...</span>
+        </div>
+        <div id="bak-composition"></div>
+      </div>
       <div class="autopsy-grid" id="autopsy-grid"></div>
     </section>
 
+    <!-- TAB 4: RECEIPT INSPECTOR -->
     <section id="tab-receipts" class="tab-panel">
-      <h2>3-Tier Evidential Adjudication Receipt Inspector (SHA-256 Tamper-Evident)</h2>
-      <div class="tabs" style="margin-bottom:14px;">
-        <button class="tab-btn active" data-tier="TIER_1_DETERMINISTIC">Tier 1: Deterministic</button>
-        <button class="tab-btn" data-tier="TIER_2_PROBABILISTIC">Tier 2: Probabilistic</button>
-        <button class="tab-btn" data-tier="TIER_3_HARD_REFUSAL">Tier 3: Hard-Refusal</button>
+      <div class="panel-card">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">3-Tier Evidential Adjudication Receipt Inspector</h2>
+            <p class="panel-desc">Tamper-evident canonical JSON receipts (schema v1.0) emitted on every CLI, CI gate, and API run.</p>
+          </div>
+          <div class="filter-group" id="tier-tabs">
+            <button class="filter-chip active" data-tier="TIER_1_DETERMINISTIC" type="button">Tier 1 · Deterministic</button>
+            <button class="filter-chip" data-tier="TIER_2_PROBABILISTIC" type="button">Tier 2 · Probabilistic</button>
+            <button class="filter-chip" data-tier="TIER_3_HARD_REFUSAL" type="button">Tier 3 · Hard-Refusal</button>
+          </div>
+        </div>
+        <div class="receipt-summary" id="receipt-summary"></div>
+        <div class="json-shell">
+          <div class="json-toolbar">
+            <span id="json-filename">receipt_tier1.json</span>
+            <button class="btn-copy" id="copy-receipt-btn" type="button">Copy JSON</button>
+          </div>
+          <pre class="json-view" id="receipt-json">Loading receipt...</pre>
+        </div>
       </div>
-      <pre id="receipt-json" class="mono">Loading receipt...</pre>
+    </section>
+
+    <!-- DEPLOY & LICENSING -->
+    <section class="bottom-grid">
+      <div class="panel-card" style="margin-bottom:0;">
+        <div class="panel-header" style="margin-bottom:6px;">
+          <div>
+            <h2 class="panel-title">Drop into GitHub Actions in 30 Seconds</h2>
+            <p class="panel-desc">Pin <code>@v2</code> to automatically receive v2.x security &amp; detector updates via Marketplace.</p>
+          </div>
+          <button class="btn-copy" data-copy-target="gha-yaml" type="button">Copy YAML</button>
+        </div>
+        <pre class="code-box" id="gha-yaml">- uses: CollinsNyatundo/silentdrift@v2
+  with:
+    input: data/transactions.parquet
+    max-memory-mb: "64"
+    strict-taint: "true"
+    out-attestation: attestation.dsse.json</pre>
+      </div>
+
+      <div class="panel-card" style="margin-bottom:0;">
+        <h2 class="panel-title">Dual Licensing</h2>
+        <p class="panel-desc">Free for noncommercial use (<code>PolyForm-Noncommercial-1.0.0</code>). Flat-rate org licenses via Polar.sh.</p>
+        <div class="tier-list">
+          <div class="tier-row">
+            <div>
+              <div class="tier-name">Team Monthly</div>
+              <div class="tier-sub">Unlimited repos, CI runs &amp; nodes · SD- key</div>
+            </div>
+            <a class="tier-price" href="https://buy.polar.sh/polar_cl_eoHdiK3jxcGB0nl2KYSoneccOmi3z0BjoJ8Vj3jzrru" target="_blank" rel="noopener noreferrer">$149/mo ↗</a>
+          </div>
+          <div class="tier-row">
+            <div>
+              <div class="tier-name">Team Annual <span class="pill pill-pass" style="margin-left:4px;">Save 2 mo</span></div>
+              <div class="tier-sub">Flat per org · email support · SD- key</div>
+            </div>
+            <a class="tier-price" href="https://buy.polar.sh/polar_cl_mNyJCvXc0DfS2Su41mmkGewdu10cac5t8dcxX19TKjP" target="_blank" rel="noopener noreferrer">$1,490/yr ↗</a>
+          </div>
+          <div class="tier-row">
+            <div>
+              <div class="tier-name">Enterprise Annual</div>
+              <div class="tier-sub">Affiliates, next-day SLA, KMS &amp; custom rules</div>
+            </div>
+            <a class="tier-price" href="https://buy.polar.sh/polar_cl_qI3Y8CGCt0Qe43eeeDsqfvLaxVZbpk69dp8AA154qeC" target="_blank" rel="noopener noreferrer">$4,999/yr ↗</a>
+          </div>
+        </div>
+      </div>
     </section>
 
     <footer>
-      <span>SilentDrift v2.5.1 · PolyForm Noncommercial 1.0.0 / Commercial License · pip install silentdrift</span>
-      <span>Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a> · <a href="https://github.com/CollinsNyatundo/silentdrift" target="_blank" rel="noopener noreferrer">GitHub</a> · <a href="https://pypi.org/project/silentdrift/" target="_blank" rel="noopener noreferrer">PyPI</a></span>
+      <span>SilentDrift v2.5.1 · Built by <a href="https://collinsnyagaka.com" target="_blank" rel="noopener noreferrer">Collins Nyatundo Nyagaka</a></span>
+      <div class="footer-links">
+        <a href="https://github.com/CollinsNyatundo/silentdrift" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://pypi.org/project/silentdrift/" target="_blank" rel="noopener noreferrer">PyPI</a>
+        <a href="https://github.com/marketplace/actions/silentdrift-data-integrity-gate" target="_blank" rel="noopener noreferrer">Marketplace</a>
+        <a href="https://collinsnyatundo.github.io/silentdrift-web/" target="_blank" rel="noopener noreferrer">WASM Scanner</a>
+        <a href="https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md" target="_blank" rel="noopener noreferrer">Commercial License</a>
+        <a href="https://github.com/CollinsNyatundo/silentdrift/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+      </div>
     </footer>
-  </div>
+  </main>
 
   <script>
     const PATHOLOGY_LABELS = {
-      p1_year_day_swap: { name: "Year/Day Swap (MM/DD/YY -> 31 yrs)", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
-      p2_ddmmyy_key_wipe: { name: "DDMMYY Key Wipe (88.7% NULL + DATE)", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
-      p3_float32_quantization: { name: "IEEE-754 Float32 Quantization", fw: "TIER_2_PROBABILISTIC", fwClass: "pill-warn" },
-      p4_inline_headers_nulls: { name: "Inline CSV Headers + NULL Bursts", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" },
-      p5_synthetic_fingerprints: { name: "Synthetic Birthday-Paradox Fingerprints", fw: "TIER_3_HARD_REFUSAL", fwClass: "pill-pass" }
+      p1_year_day_swap: {
+        name: "Year/Day Swap",
+        desc: "MM/DD/YY misparsed into 28-31 distinct years (partition fanout)",
+        fw: "TIER_3_HARD_REFUSAL",
+        fwClass: "pill-pass"
+      },
+      p2_ddmmyy_key_wipe: {
+        name: "DDMMYY Key Wipe",
+        desc: "~87% NULL Order_IDs + mangled DATE type coercion",
+        fw: "TIER_3_HARD_REFUSAL",
+        fwClass: "pill-pass"
+      },
+      p3_float32_quantization: {
+        name: "IEEE-754 Float32 Quantization",
+        desc: "Silent sub-cent monetary rounding drift",
+        fw: "TIER_2_PROBABILISTIC",
+        fwClass: "pill-warn"
+      },
+      p4_inline_headers_nulls: {
+        name: "Inline CSV Headers + NULL Bursts",
+        desc: "47 duplicate headers + blank rows loaded as data",
+        fw: "TIER_3_HARD_REFUSAL",
+        fwClass: "pill-pass"
+      },
+      p5_synthetic_fingerprints: {
+        name: "Synthetic Fingerprints",
+        desc: "Uniform weekday + Birthday-Paradox geo repetition",
+        fw: "TIER_3_HARD_REFUSAL",
+        fwClass: "pill-pass"
+      }
     };
 
-    function createEl(tag, cls, text) {
-      const el = document.createElement(tag);
-      if (cls) el.className = cls;
-      if (text !== undefined) el.textContent = text;
-      return el;
+    function el(tag, cls, text) {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
     }
 
-    // Tab switching
-    document.querySelectorAll("[data-tab]").forEach(btn => {
+    function flashCopied(btn) {
+      const orig = btn.textContent;
+      btn.textContent = "Copied";
+      btn.classList.add("copied");
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.classList.remove("copied");
+      }, 1500);
+    }
+
+    document.querySelectorAll("[data-copy]").forEach(btn => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("[data-tab]").forEach(b => { b.classList.remove("active"); b.setAttribute("aria-selected", "false"); });
-        document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
-        btn.classList.add("active");
-        btn.setAttribute("aria-selected", "true");
-        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        navigator.clipboard.writeText(btn.dataset.copy).then(() => flashCopied(btn));
+      });
+    });
+    document.querySelectorAll("[data-copy-target]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = document.getElementById(btn.dataset.copyTarget);
+        if (target) navigator.clipboard.writeText(target.textContent).then(() => flashCopied(btn));
       });
     });
 
+    function activateTab(name) {
+      document.querySelectorAll("[data-tab]").forEach(b => {
+        const isActive = b.dataset.tab === name;
+        b.classList.toggle("active", isActive);
+        b.setAttribute("aria-selected", String(isActive));
+      });
+      document.querySelectorAll(".tab-panel").forEach(p => {
+        p.classList.toggle("active", p.id === "tab-" + name);
+      });
+      if (history.replaceState) {
+        history.replaceState(null, "", "#" + name);
+      }
+    }
+
+    document.querySelectorAll("[data-tab]").forEach(btn => {
+      btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+    });
+
+    const initialHash = location.hash.replace("#", "");
+    if (["matrix", "scale", "autopsy", "receipts"].includes(initialHash)) {
+      activateTab(initialHash);
+    }
+
+    function renderHighlightedJson(pre, obj) {
+      pre.textContent = "";
+      const raw = JSON.stringify(obj, null, 2);
+      const regex = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?/g;
+      let lastIndex = 0;
+      let match;
+      while ((match = regex.exec(raw)) !== null) {
+        if (match.index > lastIndex) {
+          pre.appendChild(document.createTextNode(raw.slice(lastIndex, match.index)));
+        }
+        if (match[1]) {
+          if (match[2]) {
+            pre.appendChild(el("span", "tok-key", match[1]));
+            pre.appendChild(document.createTextNode(match[2]));
+          } else {
+            pre.appendChild(el("span", "tok-str", match[1]));
+          }
+        } else if (match[3]) {
+          const cls = match[3] === "null" ? "tok-null" : "tok-bool";
+          pre.appendChild(el("span", cls, match[3]));
+        } else {
+          pre.appendChild(el("span", "tok-num", match[0]));
+        }
+        lastIndex = regex.lastIndex;
+      }
+      if (lastIndex < raw.length) {
+        pre.appendChild(document.createTextNode(raw.slice(lastIndex)));
+      }
+    }
+
+    function formatShortNum(n) {
+      if (n >= 1e6) return (n / 1e6).toFixed(1) + "M";
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
+      return String(n);
+    }
+
     async function render() {
-      const loadScorecard = async () => {
-        return fetch("./data/latest_scorecard.json").then(r => r.json());
-      };
-      const [sc, bak, receipts] = await Promise.all([
-        loadScorecard(),
+      const [sc, scale, bak, receipts] = await Promise.all([
+        fetch("./data/latest_scorecard.json").then(r => r.json()),
+        fetch("./data/scale_20m_100m_report.json").then(r => r.json()),
         fetch("./data/bak_forensic_report.json").then(r => r.json()),
         fetch("./data/sample_receipts.json").then(r => r.json())
       ]);
 
       const engines = Object.keys(sc.engine_summary);
-      const matrixHeading = document.getElementById("matrix-heading");
-      if (matrixHeading && sc.ground_truth && typeof sc.ground_truth.clean_rows === "number") {
-        matrixHeading.textContent =
-          "Cross-Engine Silent-Corruption Chaos Matrix (" +
-          sc.ground_truth.clean_rows.toLocaleString() +
-          "-Row Empirical Suite)";
-      }
+      const totalTested = engines.reduce((a, e) => a + sc.engine_summary[e].pathologies_tested, 0);
+      const totalSilent = engines.reduce((a, e) => a + sc.engine_summary[e].silent_corruptions, 0);
+      const silentPct = Math.round((totalSilent / totalTested) * 100);
 
-      // 1. KPI Strip (dynamic across all engines in leaderboard)
+      const generatedDate = sc.generated_at_utc ? sc.generated_at_utc.slice(0, 10) : "latest";
+      document.getElementById("status-badge").textContent = "Suite generated " + generatedDate + " · Static JSON telemetry";
+      document.getElementById("suite-meta-pill").textContent = engines.length + " engines × 5 pathologies";
+      document.getElementById("matrix-heading").textContent =
+        "Cross-Engine Silent-Corruption Chaos Matrix (" + sc.ground_truth.clean_rows.toLocaleString() + " rows)";
+
+      const fhvhv5 = scale.rung2.nyc_tlc_fhvhv_5_months_2024_01_to_05;
+      const ukCsv = scale.rung1.uk_hm_land_registry_pp_complete;
+
+      // KPI Strip
       const kpis = [
-        { label: "Audited Records", val: sc.ground_truth.clean_rows.toLocaleString(), sub: "Exact Decimal: $" + sc.ground_truth.exact_decimal_revenue_usd }
+        {
+          label: "Legacy Engine Silent Failures",
+          val: totalSilent + " / " + totalTested,
+          sub: silentPct + "% accepted without raising an error across " + engines.length + " engines",
+          accent: "var(--fail)"
+        },
+        {
+          label: "Peak Real Stream Audited",
+          val: formatShortNum(fhvhv5.rows),
+          sub: "5 mo NYC FHVHV Parquet · " + Math.round(fhvhv5.rows_per_sec / 1000) + "K rows/s · " + fhvhv5.peak_rss_mb + " MB RSS",
+          accent: "var(--accent)"
+        },
+        {
+          label: "Largest Single CSV Streamed",
+          val: (ukCsv.file_mb / 1024).toFixed(1) + " GB",
+          sub: formatShortNum(ukCsv.rows) + " UK Land Registry sales · " + ukCsv.peak_rss_mb + " MB peak RSS",
+          accent: "var(--pass)"
+        },
+        {
+          label: "Clean Real-World False Positives",
+          val: "0",
+          sub: "Across UK CSV, NYC FHVHV, Overture S3, ClickBench & Fannie Mae",
+          accent: "var(--pass)"
+        }
       ];
-      engines.forEach(eng => {
-        const st = sc.engine_summary[eng];
-        kpis.push({
-          label: eng + " Silent Failure",
-          val: Math.round(st.silent_failure_rate * 100) + "%",
-          sub: st.silent_corruptions + "/" + st.pathologies_tested + " accepted silently (" + st.loud_refusals + " loud)"
-        });
-      });
       const strip = document.getElementById("kpi-strip");
       kpis.forEach(k => {
-        const card = createEl("div", "card");
-        card.appendChild(createEl("div", "kpi-label", k.label));
-        card.appendChild(createEl("div", "kpi-val", k.val));
-        card.appendChild(createEl("div", "kpi-sub", k.sub));
+        const card = el("div", "kpi-card");
+        card.style.setProperty("--kpi-accent", k.accent);
+        card.appendChild(el("div", "kpi-label", k.label));
+        card.appendChild(el("div", "kpi-val", k.val));
+        card.appendChild(el("div", "kpi-sub", k.sub));
         strip.appendChild(card);
       });
 
-      // 2. Chaos Matrix (dynamic columns)
-      const thead = document.getElementById("matrix-head");
-      thead.innerHTML = "";
-      const headRow = createEl("tr");
-      headRow.appendChild(createEl("th", "", "Pathology"));
-      engines.forEach(eng => headRow.appendChild(createEl("th", "", eng)));
-      headRow.appendChild(createEl("th", "", "SilentDrift Firewall"));
-      thead.appendChild(headRow);
+      // Engine Bars
+      const bars = document.getElementById("engine-bars");
+      engines.forEach(eng => {
+        const st = sc.engine_summary[eng];
+        const ver = sc.engine_versions ? sc.engine_versions[eng.toLowerCase()] : "";
+        const failPct = Math.round(st.silent_failure_rate * 100);
+        const passPct = 100 - failPct;
+        const bc = el("div", "bar-card");
+        const top = el("div", "bar-top");
+        const nameWrap = el("div", "bar-name", eng);
+        if (ver) nameWrap.appendChild(el("span", "bar-ver", "v" + ver));
+        top.appendChild(nameWrap);
+        const pctEl = el("div", "bar-pct", failPct + "%");
+        pctEl.style.color = failPct === 100 ? "#F87171" : "#FBBF24";
+        top.appendChild(pctEl);
+        bc.appendChild(top);
 
-      const tbody = document.getElementById("matrix-body");
-      Object.keys(PATHOLOGY_LABELS).forEach(pkey => {
-        const tr = createEl("tr");
-        tr.appendChild(createEl("td", "", PATHOLOGY_LABELS[pkey].name));
-        engines.forEach(eng => {
-          const cell = sc.matrix.find(r => r.engine === eng && r.pathology === pkey);
-          const td = createEl("td");
-          if (cell) {
-            const isLoud = cell.outcome === "LOUD_REFUSAL";
-            td.appendChild(createEl("span", "pill " + (isLoud ? "pill-pass" : "pill-fail"), cell.outcome));
-            const detail = isLoud
-              ? "Refused in " + cell.elapsed_ms + "ms"
-              : "yrs=" + cell.distinct_years + " · null_id=" + cell.null_order_ids.toLocaleString() + " · drift=$" + cell.drift_usd + " (" + cell.elapsed_ms + "ms)";
-            td.appendChild(createEl("div", "meta mono", detail));
-          }
-          tr.appendChild(td);
-        });
-        const fwTd = createEl("td");
-        fwTd.appendChild(createEl("span", "pill " + PATHOLOGY_LABELS[pkey].fwClass, PATHOLOGY_LABELS[pkey].fw));
-        tr.appendChild(fwTd);
-        tbody.appendChild(tr);
+        const track = el("div", "bar-track");
+        if (failPct > 0) {
+          const ff = el("div", "bar-fill-fail");
+          ff.style.width = failPct + "%";
+          track.appendChild(ff);
+        }
+        if (passPct > 0) {
+          const fp = el("div", "bar-fill-pass");
+          fp.style.width = passPct + "%";
+          track.appendChild(fp);
+        }
+        bc.appendChild(track);
+        bc.appendChild(el("div", "bar-foot", st.silent_corruptions + " silent · " + st.loud_refusals + " loud refusal"));
+        bars.appendChild(bc);
       });
 
-      // 3. Forensic Autopsy Panel
+      // Chaos Matrix Table + Filter
+      const thead = document.getElementById("matrix-head");
+      const hr = el("tr");
+      hr.appendChild(el("th", "", "Pathology"));
+      engines.forEach(eng => hr.appendChild(el("th", "", eng)));
+      hr.appendChild(el("th", "", "SilentDrift"));
+      thead.appendChild(hr);
+
+      const tbody = document.getElementById("matrix-body");
+      function renderMatrix(filter) {
+        tbody.textContent = "";
+        Object.keys(PATHOLOGY_LABELS).forEach(pkey => {
+          const meta = PATHOLOGY_LABELS[pkey];
+          const tr = el("tr");
+          const pTd = el("td");
+          pTd.appendChild(el("div", "path-name", meta.name));
+          pTd.appendChild(el("div", "path-sub", meta.desc));
+          tr.appendChild(pTd);
+
+          engines.forEach(eng => {
+            const cell = sc.matrix.find(r => r.engine === eng && r.pathology === pkey);
+            const td = el("td");
+            if (cell) {
+              const isLoud = cell.outcome === "LOUD_REFUSAL";
+              const dim = filter !== "all" && cell.outcome !== filter;
+              if (dim) td.classList.add("cell-dim");
+              td.appendChild(el("span", "pill " + (isLoud ? "pill-pass" : "pill-fail"), isLoud ? "LOUD REFUSAL" : "SILENT"));
+              const detail = isLoud
+                ? "Refused in " + cell.elapsed_ms + "ms"
+                : "yrs=" + cell.distinct_years + " · null=" + cell.null_order_ids.toLocaleString() + " · drift=$" + cell.drift_usd;
+              td.appendChild(el("div", "meta mono", detail));
+            }
+            tr.appendChild(td);
+          });
+
+          const fwTd = el("td");
+          fwTd.appendChild(el("span", "pill " + meta.fwClass, meta.fw));
+          tr.appendChild(fwTd);
+          tbody.appendChild(tr);
+        });
+      }
+      renderMatrix("all");
+      document.querySelectorAll("[data-filter]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-filter]").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          renderMatrix(btn.dataset.filter);
+        });
+      });
+
+      // Scale Suite Tab
+      const needle = scale.rung2.nyc_tlc_fhvhv_100m_95m_needle_injection;
+      const callout = document.getElementById("needle-callout");
+      const cw = el("div");
+      cw.appendChild(el("h3", "", "95M-Row Needle-in-a-Haystack Injection Caught Deterministically"));
+      cw.appendChild(el("p", "", needle.description));
+      callout.appendChild(cw);
+      callout.appendChild(el("span", "pill pill-fail", needle.tier + " · " + Math.round(needle.rows_per_sec / 1000) + "K rows/s"));
+
+      document.getElementById("scale-env-desc").textContent =
+        scale.environment.runtime + " · Python " + scale.environment.python + " · " + scale.environment.cpus + " vCPU";
+
+      const scaleEntries = [
+        { name: "NYC TLC FHVHV (5 months)", fmt: "5 Parquet shards · max_mem=64 MB", d: scale.rung2.nyc_tlc_fhvhv_5_months_2024_01_to_05, rss: scale.rung2.nyc_tlc_fhvhv_5_months_2024_01_to_05.peak_rss_mb + " MB" },
+        { name: "UK HM Land Registry Price Paid", fmt: "Single 5.3 GB CSV · max_mem=64 MB", d: scale.rung1.uk_hm_land_registry_pp_complete, rss: scale.rung1.uk_hm_land_registry_pp_complete.peak_rss_mb + " MB" },
+        { name: "Overture Maps Addresses (Live S3)", fmt: "Anonymous s3:// GeoParquet · 3 shards", d: scale.rung1.overture_maps_addresses_live_s3, rss: scale.rung1.overture_maps_addresses_live_s3.peak_rss_mb + " MB" },
+        { name: "NYC TLC FHVHV (2024-01)", fmt: "Single Parquet · 24 cols", d: scale.rung1.nyc_tlc_fhvhv_2024_01, rss: scale.rung1.nyc_tlc_fhvhv_2024_01.peak_rss_mb + " MB" },
+        { name: "NYC FHVHV Drift (Jan vs May)", fmt: "44.8 KB baseline.json vs May stream", d: scale.rung2.nyc_tlc_fhvhv_jan_baseline_vs_may_drift, rss: scale.rung2.nyc_tlc_fhvhv_jan_baseline_vs_may_drift.peak_rss_mb + " MB" },
+        { name: "Fannie Mae Loan Performance", fmt: "50 Parquet shards · 108 cols", d: scale.rung2.fannie_mae_loan_performance_20m_plus, rss: scale.rung2.fannie_mae_loan_performance_20m_plus.vmhwm_mb + " MB VmHWM" },
+        { name: "ClickBench hits_{0..19}", fmt: "20 Parquet shards · 105 dirty cols", d: scale.rung2.clickbench_hits_20m, rss: "see note" }
+      ];
+      const maxRps = Math.max(...scaleEntries.map(x => x.d.rows_per_sec));
+      const scaleList = document.getElementById("scale-list");
+      scaleEntries.forEach(item => {
+        const row = el("div", "scale-row");
+        const titleCell = el("div");
+        titleCell.appendChild(el("div", "path-name", item.name));
+        titleCell.appendChild(el("div", "path-sub", item.fmt));
+        row.appendChild(titleCell);
+
+        const barWrap = el("div");
+        const track = el("div", "bar-track");
+        const fill = el("div", "bar-fill-accent");
+        fill.style.width = Math.max(4, Math.round((item.d.rows_per_sec / maxRps) * 100)) + "%";
+        track.appendChild(fill);
+        barWrap.appendChild(track);
+        barWrap.appendChild(el("div", "meta mono", Math.round(item.d.rows_per_sec).toLocaleString() + " rows/s"));
+        row.appendChild(barWrap);
+
+        const r1 = el("div");
+        r1.appendChild(el("div", "scale-stat-label", "Rows"));
+        r1.appendChild(el("div", "scale-stat-val", formatShortNum(item.d.rows)));
+        row.appendChild(r1);
+
+        const r2 = el("div");
+        r2.appendChild(el("div", "scale-stat-label", "Size / Wall"));
+        r2.appendChild(el("div", "scale-stat-val", Math.round(item.d.file_mb) + " MB · " + Math.round(item.d.wall_s) + "s"));
+        row.appendChild(r2);
+
+        const r3 = el("div");
+        r3.appendChild(el("div", "scale-stat-label", "Peak Mem"));
+        r3.appendChild(el("div", "scale-stat-val", item.rss));
+        row.appendChild(r3);
+
+        const tierCls = item.d.tier === "TIER_1_DETERMINISTIC" ? "pill-pass" : (item.d.tier === "TIER_2_PROBABILISTIC" ? "pill-warn" : "pill-fail");
+        const shortTier = item.d.tier.replace("TIER_1_", "T1 ").replace("TIER_2_", "T2 ").replace("TIER_3_", "T3 ");
+        row.appendChild(el("span", "pill " + tierCls, shortTier));
+        scaleList.appendChild(row);
+      });
+      document.getElementById("scale-note").textContent = "Measurement note: " + scale.memory_measurement_note;
+
+      // Binary Autopsy Tab
+      document.getElementById("bak-sha-pill").textContent = "SHA-256 " + bak.file_sha256.slice(0, 12) + "...";
+      const compWrap = document.getElementById("bak-composition");
+      const totalRaw = bak.total_rows_raw;
+      const validPct = (bak.valid_sales_rows / totalRaw) * 100;
+      const nullPct = (bak.all_null_rows / totalRaw) * 100;
+      const hdrPct = (bak.embedded_header_rows / totalRaw) * 100;
+      const cbar = el("div", "composition-bar");
+      const seg1 = el("div"); seg1.style.width = validPct + "%"; seg1.style.background = "var(--pass)";
+      const seg2 = el("div"); seg2.style.width = Math.max(0.6, nullPct) + "%"; seg2.style.background = "var(--warn)";
+      const seg3 = el("div"); seg3.style.width = Math.max(0.6, hdrPct) + "%"; seg3.style.background = "var(--fail)";
+      cbar.appendChild(seg1); cbar.appendChild(seg2); cbar.appendChild(seg3);
+      compWrap.appendChild(cbar);
+
+      const legend = el("div", "comp-legend");
+      [
+        { c: "var(--pass)", t: "Valid sales: " + bak.valid_sales_rows.toLocaleString() + " (" + validPct.toFixed(2) + "%)" },
+        { c: "var(--warn)", t: "All-NULL rows: " + bak.all_null_rows.toLocaleString() },
+        { c: "var(--fail)", t: "Embedded headers: " + bak.embedded_header_rows.toLocaleString() }
+      ].forEach(it => {
+        const s = el("span");
+        const dot = el("span", "comp-dot");
+        dot.style.background = it.c;
+        s.appendChild(dot);
+        s.appendChild(document.createTextNode(it.t));
+        legend.appendChild(s);
+      });
+      compWrap.appendChild(legend);
+
       const autopsyItems = [
-        { k: "Archive Format", v: bak.source_file + " (" + (bak.file_size_bytes / 1048576).toFixed(2) + " MB)", s: bak.total_8kb_pages.toLocaleString() + " raw 8 KB MDF pages · " + bak.tables_audited + " heap tables" },
-        { k: "Year/Day Swapped Dates", v: bak.year_day_swapped_dates.toLocaleString(), s: "MM/DD/YY misparsed into years 2001..2031 (31x partition fanout)" },
-        { k: "Feb Key Destruction", v: bak.feb_null_order_ids.toLocaleString() + " NULL", s: "+ " + bak.feb_mangled_date_order_ids.toLocaleString() + " Order_IDs mangled into DDMMYY dates" },
-        { k: "Float32 Monetary Drift", v: "$" + bak.float32_drift_usd, s: "Exact $" + bak.exact_decimal_revenue_usd + " vs raw float $" + bak.raw_float_revenue_usd },
-        { k: "Uncleaned Junk Rows", v: (bak.all_null_rows + bak.embedded_header_rows).toLocaleString(), s: bak.all_null_rows + " all-NULL rows + " + bak.embedded_header_rows + " embedded CSV headers" },
-        { k: "Synthetic Geo Fingerprint", v: bak.distinct_zip_codes + " ZIPs / " + bak.distinct_street_names + " Streets", s: (bak.repeat_address_rate * 100).toFixed(2) + "% repeat addresses via Birthday Paradox" }
+        { k: "Archive Footprint", v: (bak.file_size_bytes / 1048576).toFixed(2) + " MB", s: bak.total_8kb_pages.toLocaleString() + " raw 8 KB MDF pages · " + bak.tables_audited + " heap tables", c: "var(--accent)" },
+        { k: "Year/Day Swapped Dates", v: bak.year_day_swapped_dates.toLocaleString(), s: "MM/DD/YY misparsed into years 2001..2031 (31x partition fanout)", c: "var(--fail)" },
+        { k: "Feb Key Destruction", v: bak.feb_null_order_ids.toLocaleString() + " NULL", s: "+ " + bak.feb_mangled_date_order_ids.toLocaleString() + " Order_IDs mangled into DDMMYY dates", c: "var(--fail)" },
+        { k: "Float32 Monetary Drift", v: "$" + bak.float32_drift_usd, s: "Exact $" + bak.exact_decimal_revenue_usd + " vs raw float $" + bak.raw_float_revenue_usd, c: "var(--warn)" },
+        { k: "Uncleaned Junk Rows", v: (bak.all_null_rows + bak.embedded_header_rows).toLocaleString(), s: bak.all_null_rows + " all-NULL rows + " + bak.embedded_header_rows + " embedded CSV headers", c: "var(--fail)" },
+        { k: "Synthetic Geo Fingerprint", v: bak.distinct_zip_codes + " ZIPs / " + bak.distinct_street_names + " Streets", s: (bak.repeat_address_rate * 100).toFixed(2) + "% repeat addresses via Birthday Paradox", c: "var(--warn)" }
       ];
       const agrid = document.getElementById("autopsy-grid");
       autopsyItems.forEach(item => {
-        const c = createEl("div", "card");
-        c.appendChild(createEl("div", "kpi-label", item.k));
-        c.appendChild(createEl("div", "kpi-val", item.v));
-        c.appendChild(createEl("div", "kpi-sub", item.s));
-        agrid.appendChild(c);
+        const card = el("div", "autopsy-card");
+        card.appendChild(el("div", "kpi-label", item.k));
+        const val = el("div", "kpi-val", item.v);
+        val.style.fontSize = "1.45rem";
+        val.style.color = item.c;
+        card.appendChild(val);
+        card.appendChild(el("div", "kpi-sub", item.s));
+        agrid.appendChild(card);
       });
 
-      // 4. Evidential Receipt Inspector
+      // Receipt Inspector Tab
       const rPre = document.getElementById("receipt-json");
-      const showTier = tier => {
-        rPre.textContent = JSON.stringify(receipts[tier], null, 2);
-      };
+      const rSum = document.getElementById("receipt-summary");
+      const rFile = document.getElementById("json-filename");
+      let currentReceiptJson = "";
+
+      function showTier(tier) {
+        const rec = receipts[tier];
+        currentReceiptJson = JSON.stringify(rec, null, 2);
+        rFile.textContent = rec.dataset_name + "." + tier.toLowerCase() + ".json";
+        renderHighlightedJson(rPre, rec);
+
+        rSum.textContent = "";
+        const tierCls = tier === "TIER_1_DETERMINISTIC" ? "pill-pass" : (tier === "TIER_2_PROBABILISTIC" ? "pill-warn" : "pill-fail");
+        const items = [
+          { l: "Dataset", v: rec.dataset_name },
+          { l: "Adjudication", badge: tier, cls: tierCls },
+          { l: "Authenticity Score", v: (rec.authenticity_score * 100).toFixed(0) + "%" },
+          { l: "Hard Hits / Rows", v: rec.structural_hard_hits + " / " + rec.row_count.toLocaleString() },
+          { l: "Receipt SHA-256", v: rec.receipt_sha256.slice(0, 16) + "..." }
+        ];
+        items.forEach(it => {
+          const box = el("div", "rs-item");
+          box.appendChild(el("div", "scale-stat-label", it.l));
+          if (it.badge) {
+            const p = el("span", "pill " + it.cls, it.badge.replace("TIER_", "T"));
+            p.style.marginTop = "6px";
+            box.appendChild(p);
+          } else {
+            const v = el("div", "scale-stat-val", it.v);
+            v.style.marginTop = "4px";
+            box.appendChild(v);
+          }
+          rSum.appendChild(box);
+        });
+      }
       showTier("TIER_1_DETERMINISTIC");
       document.querySelectorAll("[data-tier]").forEach(btn => {
         btn.addEventListener("click", () => {
@@ -230,7 +1231,11 @@
           showTier(btn.dataset.tier);
         });
       });
+      document.getElementById("copy-receipt-btn").addEventListener("click", function () {
+        navigator.clipboard.writeText(currentReceiptJson).then(() => flashCopied(this));
+      });
     }
+
     render().catch(() => {
       document.getElementById("status-badge").textContent = "Serve web/ via HTTP to load ./data/*.json";
     });
