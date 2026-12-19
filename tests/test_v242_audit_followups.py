@@ -123,6 +123,27 @@ def test_json_batch_nested_coercion_fails_loudly(tmp_path: Path, records: list[d
     assert r.status_code == 400, r.text
 
 
+def _nested(depth: int) -> Any:
+    value: Any = 1
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+# Value: protects=deeply nested JSON is a 400 before Polars or the lossless check can overflow a stack;
+# fails_when=the nesting-depth guard is removed or runs after the frame is built; why_new=no test sends deep
+# nesting; seam=none; no_claim=depths near 800, which crash Polars natively (not sent: it would kill pytest)
+@pytest.mark.parametrize(("depth", "expected"), [(31, 200), (500, 400)])
+def test_json_batch_nesting_depth_is_bounded(tmp_path: Path, depth: int, expected: int) -> None:
+    client, key = _client(tmp_path)
+    r = client.post(
+        "/v1/validate/json",
+        headers={"X-API-Key": key},
+        json={"dataset_name": "deep", "records": [{"a": _nested(depth)}]},
+    )
+    assert r.status_code == expected, r.text
+
+
 # Value: protects=the nested-value comparator accepts kept values and rejects every rewrite shape;
 # fails_when=a branch of _nested_value_kept is inverted or dropped; why_new=the endpoint tests reach only two
 # shapes; seam=none (module-level helper used by the endpoint); no_claim=which shapes Polars actually produces

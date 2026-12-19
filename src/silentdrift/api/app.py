@@ -29,6 +29,7 @@ from silentdrift.storage import AuditStore, AuthenticatedCaller
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB hard ceiling (Vuln #38, #46)
 MULTIPART_OVERHEAD_BYTES = 64 * 1024  # room for multipart boundaries and form fields around the file
+MAX_JSON_NESTING_DEPTH = 32  # deeper JSON crashes Polars' native stack; real tabular records stay far below
 MAX_SYNC_ROWS = 250_000              # 250k row hard ceiling per sync API call (Vuln #46)
 DATASET_NAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,128}$")
 
@@ -189,6 +190,27 @@ def _json_frame_is_lossless(records: list[dict[str, Any]], df: pl.DataFrame) -> 
                 if not _nested_value_kept(orig, out):
                     return False
     return True
+
+
+def _json_nesting_exceeds(records: list[dict[str, Any]], limit: int) -> bool:
+    """True when any record holds containers nested more than ``limit`` levels deep.
+
+    Iterative on purpose: very deep JSON overflows Polars' native stack (killing the process) and Python's
+    recursion limit, so the depth is measured before either sees it.
+    """
+    stack: list[tuple[Any, int]] = [(rec, 0) for rec in records]
+    while stack:
+        value, depth = stack.pop()
+        if isinstance(value, dict):
+            children: Any = value.values()
+        elif isinstance(value, list):
+            children = value
+        else:
+            continue
+        if depth >= limit:
+            return True
+        stack.extend((child, depth + 1) for child in children)
+    return False
 
 
 def _nested_value_kept(orig: Any, out: Any) -> bool:
@@ -597,6 +619,11 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Row count {len(payload.records)} exceeds sync API ceiling of {max_sync_rows:,d} rows.",
+            )
+        if await run_in_threadpool(_json_nesting_exceeds, payload.records, MAX_JSON_NESTING_DEPTH):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"JSON records nest deeper than {MAX_JSON_NESTING_DEPTH} levels.",
             )
         try:
             df = await run_in_threadpool(
