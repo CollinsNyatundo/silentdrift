@@ -4,11 +4,11 @@
 
 Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permissive type sniffing. When fed real-world corrupted exports, they rarely crash — they **silently accept** 31× year-day partition explosions, date-coerced `NULL` primary keys, embedded CSV headers, IEEE-754 float32 currency drift, and synthetic Birthday-Paradox training data.
 
-**SilentDrift (`v2.5.0`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
+**SilentDrift (`v2.5.1`)** stops silent corruption *before* lakehouse commits, warehouse ingestion, or ML training, binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation** under a **3-Tier Evidential Adjudication Contract**.
 
-[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.5.0-38BDF8)](https://pypi.org/project/silentdrift/)
-[![Tests](https://img.shields.io/badge/pytest-166%20passed%20%C2%B7%201%20skipped-10B981)](documentation/tests.md)
-[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](COMMERCIAL-LICENSE.md)
+[![PyPI](https://img.shields.io/badge/PyPI-silentdrift%202.5.1-38BDF8)](https://pypi.org/project/silentdrift/)
+[![Tests](https://img.shields.io/badge/pytest-166%20passed%20%C2%B7%201%20skipped-10B981)](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/tests.md)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0%20%7C%20Commercial-F59E0B)](https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md)
 
 ---
 
@@ -16,7 +16,7 @@ Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permi
 - **Real-World Hugging Face & Public Datasets (Linux Colab):** **0.0% False Positive Rate (0/7)** across `CIS435-CreditCardFraudDetection`, `imodels/credit-card`, `adult-census-income`, `churn-prediction`, `remote-worker-productivity`, `NYC Taxis`, and `diamonds`, with **100.0% True Positive Rate (5/5)** on real-dataset corruption injections (including float32 drift on `amt`, Year/Day swaps, and inline CSV headers).
 - **Schema-Agnostic Resolution:** Automatically resolves arbitrary fintech/retail schemas (`txn_id`, `trans_num`, `amt`, `amount_usd`, `bill_amt1`, `created_at`, `pickup`), ISO-8601 `T`/`Z` timestamps, 3-part & 4-part (`Apt`/`Suite`) US addresses, and normalized `city`/`state`/`zip`/`street` columns.
 - **Vectorized `O(N)` Throughput:** **0.92s per 1M rows** on desktop CPU (`0.171s` on 185,950 rows) and **1.83s per 1M rows** on a 2-vCPU Linux Colab VM — beating the `<2.0s / 1M rows` SLA.
-- **Security Hardening:** 100% 1-to-1 test traceability against applicable classes in the 75 Common Web App Vulnerabilities Handbook ([07-SECURITY-FRAMEWORK.md](docs/07-SECURITY-FRAMEWORK.md)).
+- **Security Hardening:** 100% 1-to-1 test traceability against applicable classes in the 75 Common Web App Vulnerabilities Handbook ([07-SECURITY-FRAMEWORK.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/07-SECURITY-FRAMEWORK.md)).
 
 ---
 
@@ -33,7 +33,7 @@ Grounded in our raw binary MTF/MDF autopsy of a real 30.49 MB SQL Server 2022 ba
 | **5. Synthetic Fingerprints** (48 streets, 10 ZIPs, flat DOW) | `SILENT CORRUPTION` | `SILENT CORRUPTION` | `SILENT CORRUPTION` | **`TIER_3_HARD_REFUSAL`** |
 | **Silent Failure Rate** | **100% (5/5)** | **80% (4/5)** | **100% (5/5)** | **0% (0/5)** |
 
-Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](benchmarks/latest_scorecard.json).
+Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](https://github.com/CollinsNyatundo/silentdrift/blob/main/benchmarks/latest_scorecard.json).
 
 ### 20M–100M+ Row Real-World Scale Certification (`v1.1.2`–`v1.1.3`, 2-vCPU Linux)
 
@@ -48,26 +48,28 @@ Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](benchmark
 | **ClickBench (`hits_0..hits_19`)** | 20,000,000 | 2,585.86 MB Parquet (105 cols, 28 `Binary`) | 59.98s | 333,445 rows/s | `TIER_1_DETERMINISTIC` (0 FP) |
 | **Fannie Mae Loan Performance (`2000Q1+`)** | 20,526,001 | 188.24 MB Parquet (108 cols, 26-yr `YYYY-MM-01`) | 69.24s | 296,447 rows/s | `TIER_1_DETERMINISTIC` (`664.0 MB` `VmHWM`, 0 FP) |
 
-Full measured JSON report: [`benchmarks/scale_20m_100m_report.json`](benchmarks/scale_20m_100m_report.json).
+Full measured JSON report: [`benchmarks/scale_20m_100m_report.json`](https://github.com/CollinsNyatundo/silentdrift/blob/main/benchmarks/scale_20m_100m_report.json).
 
 ---
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    BAK["Raw SQL Server .bak (8KB MDF)"] --> EXT["Zero-SQL Binary Extractor"]
-    EXT --> GOLD["Decimal-Exact Golden Ledger"]
-    GOLD --> MUT["5-Pathology Chaos Mutator"]
-    MUT --> BENCH["5-Engine Chaos Benchmark (DuckDB/Polars/Pandas/DataFusion/SQLite)"]
-    BENCH --> UI["Compliance & Leaderboard Web UI (web/)"]
+```text
+Benchmark Path:
+  Raw SQL Server .bak (8KB MDF)
+    -> Zero-SQL Binary Extractor
+    -> Decimal-Exact Golden Ledger
+    -> 5-Pathology Chaos Mutator
+    -> 5-Engine Chaos Benchmark (DuckDB / Polars / Pandas / DataFusion / SQLite)
+    -> Compliance & Leaderboard Web UI (web/)
 
-    IN["CSV / Parquet / s3:// / Iceberg / Delta / Hudi / Lance"] --> FW["O(N) Streaming Data-Forensics Firewall"]
-    BASE["Portable 1D Baseline (baseline.json)"] --> FW
-    FW --> ADJ["3-Tier Evidential Adjudicator"]
-    ADJ --> RCPT["SHA-256 Receipt + DSSE v1.0 Ed25519 Attestation"]
-    ADJ --> MLF["MLflow / Airflow / GitHub Action Gate"]
-    ADJ --> API["Hardened FastAPI Sidecar (SQLite WAL)"]
+Firewall & Gate Path:
+  CSV / Parquet / s3:// / Iceberg / Delta / Hudi / Lance
+    + Portable 1D Baseline (baseline.json)
+    -> O(N) Streaming Data-Forensics Firewall
+    -> 3-Tier Evidential Adjudicator
+    -> SHA-256 Receipt + DSSE v1.0 Ed25519 Attestation
+    -> MLflow / Airflow / dlt / GitHub Action Gate / FastAPI Sidecar (SQLite WAL)
 ```
 
 ---
@@ -96,7 +98,15 @@ pip install "silentdrift[mlflow]"        # MLflow pre-training gate + DSSE artif
 pip install "silentdrift[all]"           # Core bundle (crypto, iceberg, delta, mlflow, server, benchmark, cloud, redis, ml)
 ```
 
-### v2.4.x Workflows (Baselines, ML C2ST, DSSE/Sigstore, Lakehouse MoR/DV, Hudi/Lance & Cloud URIs)
+### v2.5.0 Highlights & Breaking Safety Changes
+- **Streaming `413` Body Caps:** Oversized uploads (including chunked requests without `Content-Length`) are rejected while streaming on both `POST /v1/validate` and `POST /v1/validate/json`, including when mounted under a `root_path` prefix.
+- **Lossless JSON & `dlt` Frame Validation:** `POST /v1/validate/json` rejects records nested deeper than 32 levels and lossy Polars coercions with `400`; `dlt_validate_resource()` now raises `LossyRecordsError` (a `ValueError`) before yielding whenever records cannot convert unchanged into a DataFrame.
+- **DNS-Rebinding & IPv6 SSRF Hardening:** HTTP(S) lakehouse reads validate every resolved address at connect time and inspect IPv4 addresses embedded inside IPv6 NAT64, IPv4-compatible, 6to4, and Teredo ranges.
+- **O(1) Rate Limiter Eviction:** The in-memory rate limiter evicts expired and least-recently-seen clients in constant time without resetting active client limits during multi-address floods.
+
+See [`CHANGELOG.md`](https://github.com/CollinsNyatundo/silentdrift/blob/main/CHANGELOG.md) for full details.
+
+### v2.5.x Workflows (Baselines, ML C2ST, DSSE/Sigstore, Lakehouse MoR/DV, Hudi/Lance & Cloud URIs)
 
 ```bash
 # 1. Create a portable 1D baseline bundle (+ optional PII-scrubbed ML sample for C2ST & bivariate drift)
@@ -134,7 +144,7 @@ Live package: [pypi.org/project/silentdrift](https://pypi.org/project/silentdrif
 
 ### CLI Usage (Works on Any Fintech / Retail CSV or Parquet Schema)
 ```bash
-# Run the live DuckDB vs Polars vs Pandas Chaos Benchmark out-of-the-box (zero external files needed)
+# Run the live 5-engine Chaos Benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite) out-of-the-box
 silentdrift benchmark
 
 # Extract a Decimal-exact golden ledger directly from an uncompressed SQL Server .bak (zero SQL Server needed)
@@ -165,7 +175,7 @@ silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
 ```
 
 ### GitHub Actions Marketplace Gate
-> **Licensing Notice:** Free for non-commercial use under `PolyForm-Noncommercial-1.0.0`; commercial/for-profit CI usage requires a [Commercial License](COMMERCIAL-LICENSE.md).
+> **Licensing Notice:** Free for non-commercial use under `PolyForm-Noncommercial-1.0.0`; commercial/for-profit CI usage requires a [Commercial License](https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md).
 
 ```yaml
 - name: SilentDrift Data-Integrity Gate
@@ -181,7 +191,7 @@ silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
     # encoding, comment-prefix, storage-options, id-col, price-col, date-col,
     # address-col, extras, python-version, package-spec
 ```
-Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`. See [action.yml](action.yml) for all 25 inputs and [documentation/variables.md](documentation/variables.md) for all environment variables.
+Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`. See [action.yml](https://github.com/CollinsNyatundo/silentdrift/blob/main/action.yml) for all 25 inputs and [documentation/variables.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/variables.md) for all environment variables.
 
 ### Local Development & Tests
 ```bash
@@ -207,19 +217,19 @@ print(receipt.adjudication_tier, receipt.receipt_sha256)
 ## Engineering & Security Documentation
 - **Live 5-Engine Compliance Console:** [`https://collinsnyatundo.github.io/silentdrift/`](https://collinsnyatundo.github.io/silentdrift/)
 - **Zero-Upload Browser WASM CSV Scanner:** [`https://collinsnyatundo.github.io/silentdrift-web/`](https://collinsnyatundo.github.io/silentdrift-web/) ([repo](https://github.com/CollinsNyatundo/silentdrift-web))
-- **6 Core Specifications:** [01-PRD](docs/01-PRD.md) · [02-TRD](docs/02-TRD.md) · [03-App-Flow](docs/03-APP-FLOW.md) · [04-UI-UX-Brief](docs/04-UI-UX-DESIGN-BRIEF.md) · [05-Backend-Schema](docs/05-BACKEND-SCHEMA.md) · [06-Implementation-Plan](docs/06-IMPLEMENTATION-PLAN.md)
-- **Security Framework (75-Vulnerability Handbook Mapped):** [07-SECURITY-FRAMEWORK.md](docs/07-SECURITY-FRAMEWORK.md)
-- **Architecture Decision Records:** [ADR-001](docs/adr/ADR-001-zero-sql-binary-bak-extraction.md) · [ADR-002](docs/adr/ADR-002-three-tier-evidential-adjudication.md) · [ADR-003](docs/adr/ADR-003-multi-signal-joint-scoring-firewall.md) · [ADR-004](docs/adr/ADR-004-decimal-exact-monetary-reconciliation.md) · [ADR-005](docs/adr/ADR-005-hardened-fastapi-sidecar-security.md)
-- **Shipping Review Artifacts:** [architecture.md](documentation/architecture.md) · [flows.md](documentation/flows.md) · [permissions.md](documentation/permissions.md) · [variables.md](documentation/variables.md) · [tests.md](documentation/tests.md)
+- **6 Core Specifications:** [01-PRD](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/01-PRD.md) · [02-TRD](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/02-TRD.md) · [03-App-Flow](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/03-APP-FLOW.md) · [04-UI-UX-Brief](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/04-UI-UX-DESIGN-BRIEF.md) · [05-Backend-Schema](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/05-BACKEND-SCHEMA.md) · [06-Implementation-Plan](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/06-IMPLEMENTATION-PLAN.md)
+- **Security Framework (75-Vulnerability Handbook Mapped):** [07-SECURITY-FRAMEWORK.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/07-SECURITY-FRAMEWORK.md)
+- **Architecture Decision Records:** [ADR-001](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/adr/ADR-001-zero-sql-binary-bak-extraction.md) · [ADR-002](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/adr/ADR-002-three-tier-evidential-adjudication.md) · [ADR-003](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/adr/ADR-003-multi-signal-joint-scoring-firewall.md) · [ADR-004](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/adr/ADR-004-decimal-exact-monetary-reconciliation.md) · [ADR-005](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/adr/ADR-005-hardened-fastapi-sidecar-security.md)
+- **Shipping Review Artifacts:** [architecture.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/architecture.md) · [flows.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/flows.md) · [permissions.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/permissions.md) · [variables.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/variables.md) · [tests.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/tests.md)
 
 ## License & Commercial Use
 SilentDrift `v2.0.0+` is **dual-licensed**:
-- **Noncommercial Use (Free):** Governed by the [PolyForm Noncommercial License 1.0.0](LICENSE) (personal study, academic research, charities, public research, and government institutions).
+- **Noncommercial Use (Free):** Governed by the [PolyForm Noncommercial License 1.0.0](https://github.com/CollinsNyatundo/silentdrift/blob/main/LICENSE) (personal study, academic research, charities, public research, and government institutions).
 - **Commercial / Production Business Use (Paid):** Requires a **Commercial License** — instant self-serve checkout via Polar.sh:
   - **Commercial Team (Monthly — $149/mo):** [Subscribe Monthly](https://buy.polar.sh/polar_cl_eoHdiK3jxcGB0nl2KYSoneccOmi3z0BjoJ8Vj3jzrru) *(flat per org, unlimited pipelines & nodes)*
   - **Commercial Team (Annual — $1,490/yr, save 2 months):** [Subscribe Annually](https://buy.polar.sh/polar_cl_mNyJCvXc0DfS2Su41mmkGewdu10cac5t8dcxX19TKjP)
   - **Enterprise (Annual — $4,999/yr, affiliate-wide + priority SLA):** [Subscribe Enterprise](https://buy.polar.sh/polar_cl_qI3Y8CGCt0Qe43eeeDsqfvLaxVZbpk69dp8AA154qeC)
-  - Or email `cnyagakan@gmail.com` for PO/invoicing and custom agreements — see [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md).
+  - Or email `cnyagakan@gmail.com` for PO/invoicing and custom agreements — see [COMMERCIAL-LICENSE.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md).
 - Prior releases (`<= v1.2.0`) remain under the MIT License.
 
 Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).

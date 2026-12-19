@@ -2,6 +2,15 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.5.1] - 2026-12-19
+### PyPI Packaging, README Rendering & Metadata Polish
+- **Fixed:**
+  - Converted all 27 relative Markdown links in `README.md` to absolute `https://github.com/CollinsNyatundo/silentdrift/blob/main/...` URLs so every documentation, license, benchmark, and Action link resolves cleanly on PyPI.
+  - Replaced the raw ```` ```mermaid ```` block in `README.md` with a clean plain-text architecture diagram that renders identically on PyPI, GitHub, and terminals.
+  - Added `v2.5.0` safety & breaking-behavior highlights (`413` streaming body caps + `root_path` fix, lossless JSON & `dlt` `LossyRecordsError`, DNS-rebinding & IPv6-embedded IPv4 SSRF checks, O(1) rate limiter eviction) and updated the `silentdrift benchmark` comment to the 5-engine suite.
+- **Added:**
+  - Expanded `[project.urls]` in `pyproject.toml` with PyPA well-known labels (`Documentation`, `Changelog`, `Security`) and `"Commercial License"` for direct PyPI sidebar links.
+
 ## [2.5.0] - 2026-12-19
 ### Safer API Input Handling for the Sidecar and HTTP Lakehouse Reads
 - **Changed:**
