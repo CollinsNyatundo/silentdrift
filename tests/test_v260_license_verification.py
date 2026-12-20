@@ -34,9 +34,10 @@ NOW = 1_800_000_000.0
 
 
 @pytest.fixture(autouse=True)
-def _configured(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", ORG_ID)
-    monkeypatch.setattr(licensing, "BENEFIT_TIERS", {TEAM_BENEFIT: MODE_TEAM, ENT_BENEFIT: MODE_ENTERPRISE})
+def _configured(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[None]:
+    if request.node.name != "test_release_licensing_config_sanity":
+        monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", ORG_ID)
+        monkeypatch.setattr(licensing, "BENEFIT_TIERS", {TEAM_BENEFIT: MODE_TEAM, ENT_BENEFIT: MODE_ENTERPRISE})
     monkeypatch.delenv("SILENTDRIFT_LICENSE_KEY", raising=False)
     licensing.set_current_license(None)
     yield
