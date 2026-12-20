@@ -34,9 +34,10 @@ NOW = 1_800_000_000.0
 
 
 @pytest.fixture(autouse=True)
-def _configured(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", ORG_ID)
-    monkeypatch.setattr(licensing, "BENEFIT_TIERS", {TEAM_BENEFIT: MODE_TEAM, ENT_BENEFIT: MODE_ENTERPRISE})
+def _configured(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[None]:
+    if request.node.name != "test_release_licensing_config_sanity":
+        monkeypatch.setattr(licensing, "POLAR_ORGANIZATION_ID", ORG_ID)
+        monkeypatch.setattr(licensing, "BENEFIT_TIERS", {TEAM_BENEFIT: MODE_TEAM, ENT_BENEFIT: MODE_ENTERPRISE})
     monkeypatch.delenv("SILENTDRIFT_LICENSE_KEY", raising=False)
     licensing.set_current_license(None)
     yield
@@ -550,3 +551,56 @@ def test_stdlib_transport_against_a_local_server() -> None:
     assert ok[0] == 200 and json.loads(ok[2])["benefit_id"] == TEAM_BENEFIT
     assert missing[0] == 404 and licensing._retry_after(missing[1]) == 1.0
     assert [b["key"] for b in seen] == [KEY, "nope"]
+
+
+def test_release_licensing_config_sanity() -> None:
+    """Validate real shipped Polar IDs, issuer public keys, and version parity (no mocks)."""
+    import re
+    import tomllib
+    import uuid
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+    import silentdrift
+
+    # 1. Polar organization ID and benefit map
+    org_uuid = uuid.UUID(licensing.POLAR_ORGANIZATION_ID)
+    assert str(org_uuid) == licensing.POLAR_ORGANIZATION_ID
+    assert licensing.BENEFIT_TIERS
+    valid_modes = {licensing.MODE_TEAM, licensing.MODE_ENTERPRISE, licensing.MODE_COMMERCIAL}
+    for benefit_id, mode in licensing.BENEFIT_TIERS.items():
+        assert str(uuid.UUID(benefit_id)) == benefit_id
+        assert mode in valid_modes
+
+    # 2. Embedded Ed25519 issuer public keys decode to 32 raw bytes
+    assert licensing.ISSUER_PUBLIC_KEYS
+    for kid, pub_b64 in licensing.ISSUER_PUBLIC_KEYS.items():
+        assert kid.strip() == kid and len(kid) > 0
+        raw = licensing._b64decode(pub_b64)
+        assert len(raw) == 32
+        Ed25519PublicKey.from_public_bytes(raw)
+
+    # 3. Version parity across VERSION, pyproject.toml, and package __version__
+    root = Path(__file__).resolve().parents[1]
+    ver_file = (root / "VERSION").read_text(encoding="utf-8").strip()
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert ver_file == pyproject["project"]["version"] == silentdrift.__version__
+    assert re.fullmatch(r"\d+\.\d+\.\d+", ver_file)
+
+
+def test_action_manifest_has_no_invalid_expressions() -> None:
+    """Catch GitHub Actions template traps in action.yml that actionlint skips for composite metadata."""
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    action_text = (root / "action.yml").read_text(encoding="utf-8")
+
+    # GitHub evaluates ${{ ... }} even inside description strings, where steps/secrets are invalid.
+    for lineno, line in enumerate(action_text.splitlines(), start=1):
+        stripped = line.lstrip()
+        if stripped.startswith(("description:", "name:")):
+            assert "${{" not in line, f"action.yml:{lineno} must not contain ${{{{ }}}} in {stripped}"
+
+    # Composite actions cannot access the `secrets` context directly.
+    for expr in re.findall(r"\$\{\{(.*?)\}\}", action_text, flags=re.DOTALL):
+        assert "secrets." not in expr, f"action.yml expression must not reference secrets: {expr!r}"
