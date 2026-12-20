@@ -186,12 +186,13 @@ silentdrift ci-gate path/to/payouts.csv --fail-on-refusal
     dataset-name: nightly-payouts
     max-memory-mb: "256"
     fail-on-refusal: "true"
-    # Optional: baseline, ml-baseline, policy, registry, sign-key, out-attestation,
+    license-key: ${{ secrets.SILENTDRIFT_LICENSE_KEY }}  # commercial use (v2.6.0+)
+    # Optional: require-commercial, license-offline, license-cache, baseline, ml-baseline, policy, registry, sign-key, out-attestation,
     # out-metadata, max-cell-bytes, strict-taint, taint-exit-code, delimiter,
     # encoding, comment-prefix, storage-options, id-col, price-col, date-col,
     # address-col, extras, python-version, package-spec
 ```
-Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`. See [action.yml](https://github.com/CollinsNyatundo/silentdrift/blob/main/action.yml) for all 25 inputs and [documentation/variables.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/variables.md) for all environment variables.
+Outputs: `steps.sd.outputs.tier`, `steps.sd.outputs.tainted`, `steps.sd.outputs.authenticity_score`, `steps.sd.outputs.receipt_sha256`, `steps.sd.outputs.license_mode`. See [action.yml](https://github.com/CollinsNyatundo/silentdrift/blob/main/action.yml) for all 29 inputs and [documentation/variables.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/documentation/variables.md) for all environment variables.
 
 ### Local Development & Tests
 ```bash
@@ -230,6 +231,7 @@ SilentDrift `v2.0.0+` is **dual-licensed**:
   - **Commercial Team (Annual — $1,490/yr, save 2 months):** [Subscribe Annually](https://buy.polar.sh/polar_cl_mNyJCvXc0DfS2Su41mmkGewdu10cac5t8dcxX19TKjP)
   - **Enterprise (Annual — $4,999/yr, affiliate-wide + priority SLA):** [Subscribe Enterprise](https://buy.polar.sh/polar_cl_qI3Y8CGCt0Qe43eeeDsqfvLaxVZbpk69dp8AA154qeC)
   - Or email `cnyagakan@gmail.com` for PO/invoicing and custom agreements — see [COMMERCIAL-LICENSE.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md).
+  - **Using your key (v2.6.0+):** set `SILENTDRIFT_LICENSE_KEY` (or the Action's `license-key` input). Each run stamps its license mode into receipts' metadata, attestations and CI summaries; `--require-commercial` exits `4` when no commercial license verifies. Verifying sends only the key to `api.polar.sh` — see [Using Your License Key](https://github.com/CollinsNyatundo/silentdrift/blob/main/COMMERCIAL-LICENSE.md#using-your-license-key-v260).
 - Prior releases (`<= v1.2.0`) remain under the MIT License.
 
 Created by **Collins Nyatundo Nyagaka** ([collinsnyagaka.com](https://collinsnyagaka.com) · [github.com/CollinsNyatundo](https://github.com/CollinsNyatundo)).

@@ -16,6 +16,7 @@ import polars as pl
 
 from silentdrift.baseline import compute_schema_hash
 from silentdrift.firewall import FirewallPolicy, FirewallReceipt, _compute_receipt_hash
+from silentdrift.licensing import current_license_evidence
 
 DSSE_PAYLOAD_TYPE = "application/vnd.silentdrift.attestation+json;v=1"
 IN_TOTO_PAYLOAD_TYPE = "application/vnd.in-toto+json"
@@ -275,6 +276,9 @@ def sign_receipt_dsse(
         "tool_version": __version__,
         "receipt": receipt.to_dict(),
     }
+    license_evidence = current_license_evidence()
+    if license_evidence is not None:
+        statement["license"] = license_evidence
 
     payload_bytes: bytes = rfc8785.dumps(statement)
     pae = dsse_pae(DSSE_PAYLOAD_TYPE, payload_bytes)
@@ -762,22 +766,26 @@ def build_in_toto_statement(
         {"name": str(entry["relative_path"]), "digest": {"sha256": str(entry["file_sha256"])}}
         for entry in audited_files
     ]
+    predicate: dict[str, Any] = {
+        "schema_version": "1.0",
+        "engine": engine,
+        "table_uri": table_uri or receipt.dataset_name,
+        "snapshot_id_or_version": str(snapshot_id_or_version),
+        "manifest_sha256": manifest_sha256,
+        "policy_hash": active_policy.policy_hash(),
+        "schema_hash": schema_hash,
+        "baseline_sha256": baseline_sha256,
+        "tool_version": __version__,
+        "receipt": receipt.to_dict(),
+    }
+    license_evidence = current_license_evidence()
+    if license_evidence is not None:
+        predicate["license"] = license_evidence
     return {
         "_type": IN_TOTO_STATEMENT_TYPE,
         "subject": subjects,
         "predicateType": SILENTDRIFT_PREDICATE_TYPE,
-        "predicate": {
-            "schema_version": "1.0",
-            "engine": engine,
-            "table_uri": table_uri or receipt.dataset_name,
-            "snapshot_id_or_version": str(snapshot_id_or_version),
-            "manifest_sha256": manifest_sha256,
-            "policy_hash": active_policy.policy_hash(),
-            "schema_hash": schema_hash,
-            "baseline_sha256": baseline_sha256,
-            "tool_version": __version__,
-            "receipt": receipt.to_dict(),
-        },
+        "predicate": predicate,
     }
 
 
