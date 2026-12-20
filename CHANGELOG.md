@@ -2,6 +2,12 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.6.1] - 2026-12-20
+### GitHub Action Manifest Fix
+- **Fixed:**
+  - Removed the `${{ secrets.SILENTDRIFT_LICENSE_KEY }}` expression from `inputs.license-key.description` in `action.yml` (GitHub Actions evaluates `${{ ... }}` inside input descriptions, which caused `TemplateValidationException: Unrecognized named-value: 'secrets'` when loading the composite action).
+  - Synced `README.md` and `web/index.html` version badges to `v2.6.1`.
+
 ## [2.6.0] - 2026-12-20
 ### Commercial License Verification & License Stamping
 - **Added:**

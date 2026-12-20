@@ -108,7 +108,7 @@ inputs:
     default: "silentdrift>=2.0.0,<3.0.0"
 
   license-key:
-    description: "Commercial license key or SD1 offline token. Pass it from a secret: license-key: ${{ secrets.SILENTDRIFT_LICENSE_KEY }}"
+    description: "Commercial license key or SD1 offline token (pass via secrets.SILENTDRIFT_LICENSE_KEY)."
     required: false
     default: ""
   require-commercial:
