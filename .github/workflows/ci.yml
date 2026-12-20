@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: true
 
 on:
+  workflow_call:
   push:
     branches: [main]
     paths-ignore:
@@ -53,11 +54,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e ".[all,dev]"
-      - name: Static analysis (ruff & mypy on Ubuntu 3.11)
+      - name: Static analysis (ruff, mypy & actionlint on Ubuntu 3.11)
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
         run: |
           ruff check src tests scripts
           mypy src/silentdrift
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz | tar -xz actionlint
+          ./actionlint
+          rm -f actionlint
       - name: Run full pytest suite with branch coverage gate
         run: |
           python -m coverage run --branch --source=src/silentdrift -m pytest -v
