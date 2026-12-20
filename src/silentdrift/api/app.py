@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict
 
-from silentdrift import __version__
+from silentdrift import __version__, licensing
 from silentdrift._records import MAX_RECORD_NESTING_DEPTH, LossyRecordsError, RecordNestingError, records_to_frame
 from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
 from silentdrift.observability import SilentDriftMetrics
@@ -85,6 +85,7 @@ class ValidationReceiptDTO(BaseModel):
     attestation_json: str | None = None
     baseline_sha256: str | None = None
     tainted: bool = False
+    license_mode: str | None = None
 
 
 class JsonBatchValidateRequest(BaseModel):
@@ -322,6 +323,9 @@ def create_app(
     )
 
     store = AuditStore(db_path or Path(os.getenv("SILENTDRIFT_DB_PATH", "data/silentdrift_audit.db")))
+    license_status = licensing.resolve_from_env(
+        offline=os.getenv("SILENTDRIFT_LICENSE_OFFLINE", "false").lower() in ("1", "true", "yes")
+    )
     resolved_redis_url = redis_url if redis_url is not None else os.getenv("SILENTDRIFT_REDIS_URL")
     redis_fail_open = os.getenv("SILENTDRIFT_REDIS_FAIL_OPEN", "false").lower() in ("1", "true", "yes")
     limiter: SlidingWindowRateLimiter | RedisSlidingWindowRateLimiter
@@ -370,6 +374,7 @@ def create_app(
     )
 
     app.state.audit_store = store
+    app.state.license_status = license_status
     app.state.rate_limiter = limiter
     app.state.metrics = metrics
 
@@ -547,6 +552,7 @@ def create_app(
             receipt_sha256=receipt.receipt_sha256,
             schema_version=receipt.schema_version,
             tainted=receipt.tainted,
+            license_mode=license_status.mode,
         )
         if strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())
@@ -598,6 +604,7 @@ def create_app(
             receipt_sha256=receipt.receipt_sha256,
             schema_version=receipt.schema_version,
             tainted=receipt.tainted,
+            license_mode=license_status.mode,
         )
         if payload.strict_http and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content=dto.model_dump())

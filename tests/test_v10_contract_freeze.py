@@ -12,6 +12,7 @@ from silentdrift.cli import (
     EXIT_HARD_REFUSAL,
     EXIT_OK,
     EXIT_RUNTIME_ERROR,
+    EXIT_UNLICENSED,
 )
 from silentdrift.firewall import FirewallPolicy, FirewallReceipt
 from silentdrift.lakehouse import LakehouseGateResult
@@ -48,6 +49,7 @@ def test_v10_cli_exit_codes_and_policy_hash_frozen() -> None:
     assert EXIT_OK == 0
     assert EXIT_RUNTIME_ERROR == 1
     assert EXIT_HARD_REFUSAL == 2
+    assert EXIT_UNLICENSED == 4
     assert EXIT_CONFIG_MISSING_EXTRA == 78
 
     default_policy = FirewallPolicy()

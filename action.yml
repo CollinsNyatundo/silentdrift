@@ -59,7 +59,7 @@ inputs:
     required: false
     default: "false"
   taint-exit-code:
-    description: "Optional non-zero exit code when receipt.tainted is true (e.g. 3)"
+    description: "Optional non-zero exit code when receipt.tainted is true (e.g. 3; exit 4 is reserved for require-commercial)"
     required: false
     default: ""
   delimiter:
@@ -107,7 +107,27 @@ inputs:
     required: false
     default: "silentdrift>=2.0.0,<3.0.0"
 
+  license-key:
+    description: "Commercial license key or SD1 offline token. Pass it from a secret: license-key: ${{ secrets.SILENTDRIFT_LICENSE_KEY }}"
+    required: false
+    default: ""
+  require-commercial:
+    description: "Fail with exit 4 before auditing unless a commercial license is verified"
+    required: false
+    default: "false"
+  license-offline:
+    description: "Never contact Polar; rely on a cached verification (within 7 days) or an SD1 offline token"
+    required: false
+    default: "false"
+  license-cache:
+    description: "Persist the license verification between runs with actions/cache (stores no key or customer data)"
+    required: false
+    default: "true"
+
 outputs:
+  license_mode:
+    description: "License mode for this run (NONCOMMERCIAL_ONLY | COMMERCIAL_TEAM | COMMERCIAL_ENTERPRISE | COMMERCIAL | COMMERCIAL_UNVERIFIED_OFFLINE | INVALID_LICENSE)"
+    value: ${{ steps.gate.outputs.license_mode }}
   tier:
     description: "Adjudication tier (TIER_1_DETERMINISTIC | TIER_2_PROBABILISTIC | TIER_3_HARD_REFUSAL)"
     value: ${{ steps.gate.outputs.tier }}
@@ -157,10 +177,27 @@ runs:
         PY
         )
         pip install --quiet "$REQ"
+    - name: Mask license key
+      if: ${{ inputs.license-key != '' }}
+      shell: bash
+      env:
+        INPUT_LICENSE_KEY: ${{ inputs.license-key }}
+      run: echo "::add-mask::$INPUT_LICENSE_KEY"
+    - name: Restore license verification cache
+      if: ${{ inputs.license-key != '' && inputs.license-cache == 'true' }}
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/silentdrift-license
+        key: silentdrift-license-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: silentdrift-license-${{ runner.os }}-
     - name: Run SilentDrift CI Gate
       id: gate
       shell: bash
       env:
+        SILENTDRIFT_LICENSE_KEY: ${{ inputs.license-key }}
+        SILENTDRIFT_LICENSE_CACHE_DIR: ${{ runner.temp }}/silentdrift-license
+        INPUT_REQUIRE_COMMERCIAL: ${{ inputs.require-commercial }}
+        INPUT_LICENSE_OFFLINE: ${{ inputs.license-offline }}
         INPUT_PATH: ${{ inputs.path }}
         INPUT_DATASET_NAME: ${{ inputs.dataset-name }}
         INPUT_FAIL_ON_REFUSAL: ${{ inputs.fail-on-refusal }}
@@ -211,4 +248,22 @@ runs:
         if [ -n "$INPUT_PRICE_COL" ]; then ARGS+=("--price-col" "$INPUT_PRICE_COL"); fi
         if [ -n "$INPUT_DATE_COL" ]; then ARGS+=("--date-col" "$INPUT_DATE_COL"); fi
         if [ -n "$INPUT_ADDRESS_COL" ]; then ARGS+=("--address-col" "$INPUT_ADDRESS_COL"); fi
+        REQ_NORM=$(printf '%s' "$INPUT_REQUIRE_COMMERCIAL" | tr '[:upper:]' '[:lower:]')
+        if [ "$REQ_NORM" = "true" ]; then ARGS+=("--require-commercial"); fi
+        OFFLINE_NORM=$(printf '%s' "$INPUT_LICENSE_OFFLINE" | tr '[:upper:]' '[:lower:]')
+        if [ "$OFFLINE_NORM" = "true" ]; then ARGS+=("--license-offline"); fi
         silentdrift "${ARGS[@]}"
+    - name: Check license verification cache
+      id: license-cache
+      if: ${{ always() && inputs.license-key != '' && inputs.license-cache == 'true' }}
+      shell: bash
+      env:
+        LICENSE_CACHE_DIR: ${{ runner.temp }}/silentdrift-license
+      run: |
+        if compgen -G "$LICENSE_CACHE_DIR/*.json" > /dev/null; then echo "present=true" >> "$GITHUB_OUTPUT"; fi
+    - name: Save license verification cache
+      if: ${{ always() && steps.license-cache.outputs.present == 'true' }}
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ runner.temp }}/silentdrift-license
+        key: silentdrift-license-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}

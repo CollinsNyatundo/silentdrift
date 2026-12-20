@@ -12,7 +12,7 @@ from typing import Any
 
 import polars as pl
 
-from silentdrift import __version__
+from silentdrift import __version__, licensing
 from silentdrift.attestation import compute_file_manifest
 from silentdrift.bak_extractor import extract_sale_2019_bak
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
@@ -37,6 +37,7 @@ from silentdrift.storage import AuditStore
 EXIT_OK = 0
 EXIT_RUNTIME_ERROR = 1
 EXIT_HARD_REFUSAL = 2
+EXIT_UNLICENSED = 4
 EXIT_CONFIG_MISSING_EXTRA = 78
 AUTO_STREAM_FILE_BYTES = 64 * 1024 * 1024
 
@@ -171,9 +172,54 @@ def _add_validation_flags(
         default=None,
         help="JSON object or file path with object-store options for s3://, gs://, abfs://, memory:// URIs",
     )
+    parser.add_argument(
+        "--license-key",
+        type=str,
+        default=None,
+        help="Commercial license key or SD1 offline token (prefer the SILENTDRIFT_LICENSE_KEY env variable)",
+    )
+    parser.add_argument(
+        "--require-commercial",
+        action="store_true",
+        help=f"Exit {EXIT_UNLICENSED} before auditing unless a commercial license is verified",
+    )
+    parser.add_argument(
+        "--license-offline",
+        action="store_true",
+        help="Never contact Polar; rely on a recent cached verification or an SD1 offline token",
+    )
+
+
+def _resolve_cli_license(args: argparse.Namespace) -> licensing.LicenseStatus | int:
+    """Resolve the run's license, record it for attestations, or return the exit code to stop with."""
+    key = args.license_key or os.getenv("SILENTDRIFT_LICENSE_KEY")
+    try:
+        status = licensing.resolve_license(key, offline=args.license_offline)
+    except licensing.LicenseConfigError as exc:
+        print(f"License error: {exc}", file=sys.stderr)
+        return EXIT_CONFIG_MISSING_EXTRA if exc.missing_extra else EXIT_RUNTIME_ERROR
+    licensing.set_current_license(status)
+    if key:
+        print(f"SilentDrift license: {status.mode} ({status.detail})", file=sys.stderr)
+    if args.require_commercial and not status.commercial:
+        print(
+            f"A commercial license is required (--require-commercial) but this run is {status.mode}: "
+            f"{status.detail}. Set SILENTDRIFT_LICENSE_KEY to your Polar license key; see COMMERCIAL-LICENSE.md.",
+            file=sys.stderr,
+        )
+        return EXIT_UNLICENSED
+    return status
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the CLI. The run's license is cleared afterwards so later library calls never inherit it."""
+    try:
+        return _main(argv)
+    finally:
+        licensing.set_current_license(None)
+
+
+def _main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="silentdrift",
         description="SilentDrift: Financial & ML Data-Integrity Firewall, DSSE Attestations & Chaos Benchmark",
@@ -368,6 +414,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK if result.ok else EXIT_HARD_REFUSAL
 
     if args.cmd == "gate":
+        lic = _resolve_cli_license(args)
+        if isinstance(lic, int):
+            return lic
         policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
         if args.strict_taint and not policy.strict_taint:
             policy = FirewallPolicy(
@@ -468,6 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             "audited_files": gate_res.audited_files,
             "skipped_delete_files": gate_res.skipped_delete_files,
             "metadata": gate_res.metadata,
+            "license": lic.to_evidence(),
         }
         if gate_res.attestation is not None:
             if args.out_attestation is not None:
@@ -475,7 +525,8 @@ def main(argv: list[str] | None = None) -> int:
             out_payload["attestation"] = gate_res.attestation.to_dict()
         if args.out_metadata is not None:
             args.out_metadata.parent.mkdir(parents=True, exist_ok=True)
-            args.out_metadata.write_text(json.dumps(gate_res.metadata, indent=2), encoding="utf-8")
+            gate_meta = {**gate_res.metadata, "license": lic.to_evidence()}
+            args.out_metadata.write_text(json.dumps(gate_meta, indent=2), encoding="utf-8")
 
         print(json.dumps(out_payload, indent=2))
         if gate_res.receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
@@ -485,6 +536,9 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_OK
 
     if args.cmd in ("validate", "ci-gate"):
+        lic = _resolve_cli_license(args)
+        if isinstance(lic, int):
+            return lic
         try:
             policy = FirewallPolicy.from_json(args.policy) if args.policy is not None else FirewallPolicy()
             if args.strict_taint and not policy.strict_taint:
@@ -714,7 +768,9 @@ def main(argv: list[str] | None = None) -> int:
                 "snapshot_properties": {
                     "silentdrift.tainted": "true" if receipt.tainted else "false",
                     "silentdrift.receipt_id": receipt.receipt_id,
+                    "silentdrift.license_mode": lic.mode,
                 },
+                "license": lic.to_evidence(),
             }
             args.out_metadata.parent.mkdir(parents=True, exist_ok=True)
             args.out_metadata.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -727,6 +783,7 @@ def main(argv: list[str] | None = None) -> int:
                     fh.write(f"authenticity_score={receipt.authenticity_score}\n")
                     fh.write(f"receipt_sha256={receipt.receipt_sha256}\n")
                     fh.write(f"tainted={'true' if receipt.tainted else 'false'}\n")
+                    fh.write(f"license_mode={lic.mode}\n")
             gh_sum = os.getenv("GITHUB_STEP_SUMMARY")
             if gh_sum:
                 safe_name = receipt.dataset_name.replace("`", "'").replace("\r", " ").replace("\n", " ")
@@ -737,10 +794,12 @@ def main(argv: list[str] | None = None) -> int:
                     f"- **Authenticity Score:** `{receipt.authenticity_score}`\n"
                     f"- **Rows:** `{receipt.row_count:,d}`\n"
                     f"- **Receipt SHA-256:** `{receipt.receipt_sha256}`\n"
+                    f"- **License:** `{lic.mode}`\n"
                 )
                 with Path(gh_sum).open("a", encoding="utf-8") as fh:
                     fh.write(md)
 
+        out_dict["license"] = lic.to_evidence()
         print(json.dumps(out_dict, indent=2))
         if args.fail_on_refusal and receipt.adjudication_tier == TIER_3_HARD_REFUSAL:
             return EXIT_HARD_REFUSAL

@@ -2,6 +2,21 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.6.0] - 2026-12-20
+### Commercial License Verification & License Stamping
+- **Added:**
+  - `silentdrift.licensing` checks a commercial license key with Polar (`POST /v1/customer-portal/license-keys/validate`, pinned to SilentDrift's organization) and maps the key's benefit to `COMMERCIAL_TEAM` or `COMMERCIAL_ENTERPRISE`. Runs with no key are `NONCOMMERCIAL_ONLY` and make no network call.
+  - `SILENTDRIFT_LICENSE_KEY` / `--license-key`, `--require-commercial` (exits `4` before auditing unless a commercial license verifies) and `--license-offline` on `validate`, `ci-gate` and every `gate` subcommand.
+  - The run's license mode and evidence (mode, source, key SHA-256 fingerprint, benefit ID, check time) are stamped into the printed JSON, `--out-metadata` (plus `silentdrift.license_mode` snapshot property), the `license_mode` `GITHUB_OUTPUT`, the job summary, signed DSSE statements, Sigstore in-toto predicates, lakehouse gate metadata, and the API sidecar's `license_mode` response field. `FirewallReceipt` and `receipt_sha256` are unchanged, so the same data gives the same receipt hash with or without a license.
+  - Action inputs `license-key`, `require-commercial`, `license-offline` and `license-cache` (persists the verification between runs with a SHA-pinned `actions/cache`), and a `license_mode` output. The key is passed through the environment and masked in logs.
+  - Offline `SD1.` Ed25519 tokens for air-gapped Enterprise CI, with key IDs for rotation and 5 minutes of clock-skew tolerance (requires `silentdrift[crypto]`; exits `78` without it).
+- **Behavior:**
+  - Polar `404` means `INVALID_LICENSE` and clears any cached verification. A `429` honours `Retry-After` once (up to 10 s). `429`, `5xx`, other unexpected statuses, timeouts and network errors fall back to `COMMERCIAL_UNVERIFIED_OFFLINE` only when the key verified within the last 7 days; otherwise the run is `NONCOMMERCIAL_ONLY`. A `422` is reported as a SilentDrift bug.
+  - Verifications are cached for 24 hours. The cache stores an allowlist of fields only and never the key or any customer data from Polar's response.
+- **Changed:**
+  - Exit code `4` (`EXIT_UNLICENSED`) is now reserved and frozen in the v1 contract test. Exit `3` stays the documented `--taint-exit-code` convention.
+  - `COMMERCIAL-LICENSE.md` no longer describes `SD-` keys as fully offline; it documents what is sent to Polar, what is cached, and the offline options.
+
 ## [2.5.1] - 2026-12-19
 ### PyPI Packaging, README Rendering & Metadata Polish
 - **Fixed:**
