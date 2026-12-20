@@ -87,3 +87,10 @@ def test_action_manifest_has_no_invalid_expressions_and_pins_uses() -> None:
 
     for uses_ref in re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", action_text, flags=re.MULTILINE):
         assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses_ref), f"action.yml step must be SHA-pinned: {uses_ref}"
+
+    for wf in sorted((root / ".github" / "workflows").glob("*.yml")):
+        wf_text = wf.read_text(encoding="utf-8")
+        for uses_ref in re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", wf_text, flags=re.MULTILINE):
+            if uses_ref.startswith("./"):
+                continue
+            assert re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses_ref), f"{wf.name} must SHA-pin: {uses_ref}"
