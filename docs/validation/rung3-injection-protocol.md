@@ -1,0 +1,52 @@
+# Rung 3a protocol: detection on real backgrounds, before and after the 2.8.0 fixes
+
+Written and committed before any run. Changes after the first run are listed under "Amendments", with dates.
+
+## Question
+
+2.8.0 removes the causes of the 7 false refusals found in rung 2 (`docs/validation/rung2-report.md`). Fewer false refusals can be bought by missing real corruption. This run asks: on real published data, does 2.8.0 still catch every pathology that 2.7.0 caught?
+
+It also replays the 857 frozen rung-2 files on both versions. That replay is **in-sample**: the fixes were designed from those files, so it shows the fixes work on the cases they target and changes nothing else. It is not a held-out result. The held-out test of 2.8.0 is rung 3b, on a new frozen set.
+
+## Versions
+
+- Before: `4873256` (main, SilentDrift 2.7.0).
+- After: the head of `fix/vv-rung3-false-refusals` named in the run log (SilentDrift 2.8.0).
+
+Both are installed from GitHub at those SHAs on the same Colab CPU VM. Each file variant is run through `silentdrift validate <file>` with default settings, in-process, under each version (`scripts/vv_rung3/colab_inject.py`).
+
+## Files
+
+Every `frozen` non-zip record of `benchmarks/heldout/manifest.json` with no `ground_truth` (857 files: OpenML 397, data.gov 270, UCI 190). Each is downloaded again and its SHA-256 checked against the manifest. A changed or missing file is recorded as such and not run.
+
+## Variants per file
+
+1. `original`: the published bytes. Run on both versions (the in-sample replay).
+2. `background`: the first 50,000 rows, read with Polars as text (`infer_schema=False`; Parquet columns cast to text, nested columns dropped), written back as CSV. Files Polars cannot read get no background and no injections.
+3. Up to 4 injected copies of the background, each with one pathology, made with the same rules as `silentdrift.mutator`:
+
+| Pathology | Applies when | Injection | Target detector | Counts as detected |
+|---|---|---|---|---|
+| p1 year/day swap | a text column has at least 50 values starting `YYYY-MM-DD` with year 2001–2031 (the column with most such values) | each such value `Y-M-D` becomes `(2000+D)-M-(Y-2000)`, the rest of the value kept | `year_day_swap` | target triggered with severity `CRITICAL` |
+| p2 key wipe | a column is fully filled, all digits and unique, with at least 50 rows (one whose name contains `id` first, else the first such column) | each value goes through `_int_to_ddmmyy_or_null` (DDMMYY date or empty) | `ddmmyy_key_wipe` | target triggered with severity `CRITICAL` |
+| p3 float32 | a column has at least 50 values, and 90% or more of its filled values, matching `-?\d+\.\d+` | each such value becomes `repr(float(np.float32(v)))` | `float32_quantization` | target triggered (default policy makes it `TIER_2_PROBABILISTIC`) |
+| p4 inline headers and blank rows | the background has at least 10 rows | a copy of the header row after every 526th row and an empty row after every 345th; files under 1,052 rows get one header row at n/3 and one empty row at 2n/3 | `inline_headers_and_nulls` | target triggered with severity `CRITICAL` |
+
+A `CRITICAL` structural finding always makes the tier `TIER_3_HARD_REFUSAL`; the finding is checked rather than the tier because a file can be refused for other reasons. In 2.7.0 these detectors are `CRITICAL` whenever they trigger; in 2.8.0 a key wipe on a guessed key that is only partly empty is `MEDIUM`, which does not count.
+
+The injected column is chosen without looking at which column SilentDrift would pick. If SilentDrift resolves another column, the injection is missed: that is a real limit and is reported, the same for both versions.
+
+## Measures
+
+- For each pathology: files where it applies, files detected by 2.7.0, files detected by 2.8.0, each rate with an exact two-sided 95% Clopper-Pearson interval.
+- Paired comparison on the same files: detected by 2.7.0 only (**lost**) and by 2.8.0 only (gained). Every lost file is listed with both receipts' triggered findings.
+- Background (no injection): tier under each version.
+- Replay: tier and triggered detectors of each original under each version, and how many of the 25 rung-2 read errors now get a verdict.
+
+## Pass rule
+
+2.8.0 passes rung 3a only if **no** file is lost for any pathology (lost = 0). A loss blocks the fix until it is explained and removed, whatever the overall rates. The replay must also show the 9 confirmed rung-2 defects still refused. Rates are reported as measured, whatever they are.
+
+## Amendments
+
+None yet.
