@@ -22,6 +22,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from _vv_data import ADULT_HEADER, adult_like_rows, to_csv_bytes
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -30,7 +31,6 @@ from silentdrift.cli import _build_builtin_golden, _load_dataset_frame
 from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, TIER_3_HARD_REFUSAL
 from silentdrift.lakehouse import audit_files_streaming
 from silentdrift.lakehouse._streaming import _iter_csv_byte_chunks
-from tests._vv_data import ADULT_HEADER, adult_like_rows, to_csv_bytes
 
 Verdict = tuple[str, frozenset[str], int]
 

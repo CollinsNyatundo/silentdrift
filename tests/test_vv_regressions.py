@@ -10,12 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from _vv_data import ADULT_HEADER, adult_like_rows, to_csv_bytes
 
 from silentdrift import SilentDriftFirewall
 from silentdrift.cli import _load_dataset_frame
 from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, TIER_3_HARD_REFUSAL
 from silentdrift.lakehouse import audit_files_streaming
-from tests._vv_data import ADULT_HEADER, adult_like_rows, to_csv_bytes
 
 
 def _triggered(receipt: object) -> dict[str, str]:
