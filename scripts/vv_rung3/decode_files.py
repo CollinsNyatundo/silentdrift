@@ -1,6 +1,6 @@
 """Decode a rung-3a Colab log into benchmarks/heldout/rung3a/shard_NN.json.
 
-Usage: python decode_files.py <log file> <shard index> <shard count> <before sha> <after sha>
+Usage: python decode_files.py <log file> <shard index> <shard count> <before sha> <after sha> <run label>
 Keeps every `FILE` line, so a run cut short still contributes the files it finished.
 """
 
@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main(argv: list[str]) -> int:
-    log, shard, shards, before, after = Path(argv[1]), int(argv[2]), int(argv[3]), argv[4], argv[5]
+    log, shard, shards, before, after, run = Path(argv[1]), int(argv[2]), int(argv[3]), argv[4], argv[5], argv[6]
     files, header = [], {}
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
@@ -40,7 +40,7 @@ def main(argv: list[str]) -> int:
         "undecodable_lines": header.get("undecodable_lines", 0),
         "files": files,
     }
-    dest = ROOT / "benchmarks" / "heldout" / "rung3a" / f"shard_{shard:02d}.json"
+    dest = ROOT / "benchmarks" / "heldout" / "rung3a" / run / f"shard_{shard:02d}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(f"{dest.name}: {len(files)} files, complete={out['complete']}")
