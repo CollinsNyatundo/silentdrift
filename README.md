@@ -12,9 +12,28 @@ Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permi
 
 ---
 
-## Verified Real-World Performance (v0.2.3 Outside-Judge Benchmarks)
-- **Real-World Hugging Face & Public Datasets (Linux Colab):** **0.0% False Positive Rate (0/7)** across `CIS435-CreditCardFraudDetection`, `imodels/credit-card`, `adult-census-income`, `churn-prediction`, `remote-worker-productivity`, `NYC Taxis`, and `diamonds`, with **100.0% True Positive Rate (5/5)** on real-dataset corruption injections (including float32 drift on `amt`, Year/Day swaps, and inline CSV headers).
-- **Schema-Agnostic Resolution:** Automatically resolves arbitrary fintech/retail schemas (`txn_id`, `trans_num`, `amt`, `amount_usd`, `bill_amt1`, `created_at`, `pickup`), ISO-8601 `T`/`Z` timestamps, 3-part & 4-part (`Apt`/`Suite`) US addresses, and normalized `city`/`state`/`zip`/`street` columns.
+## Measured Performance and Known Limits
+- **Public datasets (v0.2.3, Linux Colab, in-sample):** none of 7 public datasets (`CIS435-CreditCardFraudDetection`, `imodels/credit-card`, `adult-census-income`, `churn-prediction`, `remote-worker-productivity`, `NYC Taxis`, `diamonds`) was reported as a false positive, and 5 of 5 corruptions injected into them were caught (float32 drift on `amt`, Year/Day swaps, inline CSV headers). Both the v0.2.2 run that first reported these figures and the v0.2.3 rerun counted only `TIER_3_HARD_REFUSAL` as a false positive; all 7 datasets returned `TIER_1_DETERMINISTIC` in both runs.
+  - **Only part of each dataset was tested, not the file as published.** Each run used the first 5,000 rows of each dataset (1,500 for `remote-worker-productivity`), with every value converted to text and missing values converted to empty strings. The v0.2.3 rerun reused the same in-memory tables rather than loading the data again.
+  - **These results are in-sample.** The same 7 datasets exposed column-resolution gaps in v0.2.2 (`amt`, `trans_num`, `cc_num`), which v0.2.3 fixed before the rerun. Before that fix, 4 of the 5 injections were caught.
+  - **7 datasets is a small sample.** With 0 false positives in 7, the true rate on unseen data could still be as high as about 41% (two-sided 95% Clopper-Pearson upper bound). A held-out evaluation with a frozen dataset list is planned.
+  - **3 of the 7 datasets are not real-world data:**
+    - `CIS435-CreditCardFraudDetection` (`fraudTrain.csv`) is simulated with the [Sparkov generator](https://github.com/namebrandon/Sparkov_Data_Generation) ([source](https://github.com/amazon-science/fraud-dataset-benchmark/)). Later versions flag it `TIER_2_PROBABILISTIC` through `geo_entropy_birthday_paradox`, which is a correct synthetic-origin flag.
+    - `churn-prediction` is IBM's sample data for "a fictional telecommunication company" ([dataset card](https://huggingface.co/datasets/scikit-learn/churn-prediction)).
+    - `remote-worker-productivity` describes "built-in meaningful relationships" and "built-in research insights" in its [dataset card](https://huggingface.co/datasets/nprak26/remote-worker-productivity), so its correlations were designed rather than observed.
+  - **The fraud mirror tested is damaged, and SilentDrift did not report the damage.** The [`dazzle-nu` copy](https://huggingface.co/datasets/dazzle-nu/CIS435-CreditCardFraudDetection) of `fraudTrain.csv` has the marks of a round trip through Excel:
+    - 1,048,575 rows (Excel's sheet limit minus the header) instead of the source's 1,296,675; rows stop at `3/10/20 16:08`.
+    - Timestamps rewritten from `2019-01-01 00:00:18` to `1/1/19 0:00`: seconds dropped and a 2-digit year.
+    - 16-digit `cc_num` values rounded to 15 significant digits (`2703186189652095` became `2703190000000000.0`).
+    - Two stray columns (`Unnamed: 23`, `6006`).
+
+    Local and Colab runs returned `TIER_2_PROBABILISTIC` for synthetic origin only. None of this damage was reported, so the file counts as a missed detection, not as a clean pass.
+  - **On the 4 real datasets tested as published files, v2.6.1 refuses 1 of 4.** Re-run on 21 Dec 2026 with v2.6.1 on Windows and on a Linux Colab VM, with the same file hashes and identical verdicts on both:
+    - `TIER_1_DETERMINISTIC`: the `imodels/credit-card` `train.csv` (24,000 rows, a port of the [UCI Taiwan credit default data](https://archive.ics.uci.edu/dataset/350/default%2Bof%2Bcredit%2Bcard%2Bclients)), seaborn `taxis.csv` (6,433 NYC TLC yellow and green trips, picked up between 28 February and 31 March 2019) and seaborn `diamonds.csv` (53,940 rows).
+    - `TIER_3_HARD_REFUSAL`: UCI's [`adult.data`](https://archive.ics.uci.edu/ml/machine-learning-databases/adult/adult.data) with a header row added. The file as published ends with one blank line after the last record, and `inline_headers_and_nulls` refuses the batch for "1 all-NULL blank rows". Removing that last newline gives `TIER_1_DETERMINISTIC`. A later suite run stripped the line before reporting `TIER_1_DETERMINISTIC` on this dataset, so that result does not cover the file as published. This is a false positive and will be fixed.
+  - **Headerless CSV files are misread.** `adult.data` has no header row. Validated as-is, its first record is taken as the header, and 32,542 of the remaining 32,561 rows are reported as "embedded CSV header rows" (`TIER_3_HARD_REFUSAL`). This is a false positive and will be fixed.
+  - **Some errors are outside the detectors' scope.** `diamonds.csv` contains 23 rows with impossible dimensions (for example `z = 0.0`), 3 of them in the first 5,000 rows. No detector checks physical value ranges, so these were not reported.
+- **Column resolution:** resolves common fintech and retail column names from a built-in alias list (`txn_id`, `trans_num`, `amt`, `amount_usd`, `bill_amt1`, `created_at`, `pickup`, and others), ISO-8601 `T`/`Z` timestamps, 3-part and 4-part (`Apt`/`Suite`) US addresses, and normalized `city`/`state`/`zip`/`street` columns. Several aliases were added after testing on the datasets above. Use `--id-col`, `--date-col` and the other column overrides when your names differ.
 - **Vectorized `O(N)` Throughput:** **0.92s per 1M rows** on desktop CPU (`0.171s` on 185,950 rows) and **1.83s per 1M rows** on a 2-vCPU Linux Colab VM — beating the `<2.0s / 1M rows` SLA.
 - **Security Hardening:** 100% 1-to-1 test traceability against applicable classes in the 75 Common Web App Vulnerabilities Handbook ([07-SECURITY-FRAMEWORK.md](https://github.com/CollinsNyatundo/silentdrift/blob/main/docs/07-SECURITY-FRAMEWORK.md)).
 
@@ -22,18 +41,23 @@ Modern query engines (`DuckDB`, `Polars`, `Pandas`) optimize for speed and permi
 
 ## Live Cross-Engine Silent-Corruption Leaderboard (185,950-Row Forensic Suite)
 
-Grounded in our raw binary MTF/MDF autopsy of a real 30.49 MB SQL Server 2022 backup (`Sale_2019.bak`, exact Decimal revenue `$34,492,035.97` vs. raw float32 `$34,492,035.80`):
+Built from a raw binary MTF/MDF autopsy of a 30.49 MB SQL Server 2022 backup (`Sale_2019.bak`, exact Decimal revenue `$34,492,035.97` vs. raw float32 `$34,492,035.80`).
+
+**Where the data comes from:** the backup holds Keith Galli's tutorial sales data, which was generated by [`Misc/create_data.py`](https://github.com/KeithGalli/Pandas-Data-Science-Tasks/blob/master/Misc/create_data.py). That script draws addresses from 48 street names with one ZIP code per city/state pair (its city list has Portland twice: Portland, OR `97035` and Portland, ME `04101`), and inserts header rows (probability `0.002`) and blank rows (probability `0.003`) on purpose. So pathologies 4 and 5 come from the generator, not from a failed export. Pathologies 1–3 do not appear in the generator's output and were introduced afterwards, consistent with the import into SQL Server.
 
 | Pathology (Empirical Ratio) | DuckDB | Polars | Pandas | SilentDrift Firewall |
 | :--- | :---: | :---: | :---: | :---: |
+| **0. Golden Control** (the 185,950-row extract, no injected pathologies) | `CLEAN_PASS` | `CLEAN_PASS` | `CLEAN_PASS` | **`TIER_3_HARD_REFUSAL`** (synthetic origin) |
 | **1. Year/Day Swap** (`MM/DD/YY` → 31 yearly partitions) | `SILENT CORRUPTION` (31 yrs) | `SILENT CORRUPTION` (31 yrs) | `SILENT CORRUPTION` (31 yrs) | **`TIER_3_HARD_REFUSAL`** |
 | **2. `DDMMYY` Key Wipe** (164,978 `NULL` + `DATE` keys) | `SILENT CORRUPTION` (`DATE`) | `SILENT CORRUPTION` (`Date`) | `SILENT CORRUPTION` (`str`) | **`TIER_3_HARD_REFUSAL`** |
 | **3. Float32 Quantization** (`999.989990234375`, `$0.17` drift) | `SILENT CORRUPTION` (`$0.17`) | `SILENT CORRUPTION` (`$0.17`) | `SILENT CORRUPTION` (`$0.17`) | **`TIER_2_PROBABILISTIC`** |
 | **4. Inline CSV Headers + NULL Bursts** (353 hdrs + 538 NULLs) | `SILENT CORRUPTION` (`VARCHAR`) | **`LOUD REFUSAL`** (9.8ms) | `SILENT CORRUPTION` (`str`) | **`TIER_3_HARD_REFUSAL`** |
 | **5. Synthetic Fingerprints** (48 streets, 10 ZIPs, flat DOW) | `SILENT CORRUPTION` | `SILENT CORRUPTION` | `SILENT CORRUPTION` | **`TIER_3_HARD_REFUSAL`** |
-| **Silent Failure Rate** | **100% (5/5)** | **80% (4/5)** | **100% (5/5)** | **0% (0/5)** |
+| **Silent Failure Rate** (rows 1–5) | **100% (5/5)** | **80% (4/5)** | **100% (5/5)** | **0% (0/5)** |
 
-Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](https://github.com/CollinsNyatundo/silentdrift/blob/main/benchmarks/latest_scorecard.json).
+The golden control is the clean 185,950-row extract (`data/golden_sales_2019.parquet`, exact revenue `$34,492,035.97`), the same rows the pathologies were built from. The engines' `CLEAN_PASS` results come from the v0.1.0 scorecard. SilentDrift v2.6.1 refuses it because two synthetic-origin checks fire: `geo_entropy_birthday_paradox` (each of the 10 city/state pairs has exactly one ZIP across 48 street names, so `H(ZIP | city, state) = 0` bits) and `weekday_uniformity` (orders are spread almost evenly across weekdays, CV `0.0100`). The extract is not in the repository; `scripts/run_rung1.py` (or the CLI's extract command) writes it from `Sale_2019.bak`. For this generated data those flags are correct, but they are a statement about where the data came from, not about corruption. The control is not counted in the Silent Failure Rate.
+
+The DuckDB, Polars and Pandas figures in this table come from the v0.1.0 scorecard ([`benchmarks/latest_scorecard.json` at commit `9cc5fa1`](https://github.com/CollinsNyatundo/silentdrift/blob/9cc5fa1/benchmarks/latest_scorecard.json)), which ran on the 185,950-row extract. That scorecard has no SilentDrift results. Since the v2.0.1 release (14 December 2026), that file has been replaced, and the weekly CI job now overwrites [`benchmarks/latest_scorecard.json`](https://github.com/CollinsNyatundo/silentdrift/blob/main/benchmarks/latest_scorecard.json) with a run on a different, 25,000-row ledger that `silentdrift benchmark` builds in code, so its numbers differ from this table (for example 28 years instead of 31 for pathology 1).
 
 ### 20M–100M+ Row Real-World Scale Certification (`v1.1.2`–`v1.1.3`, 2-vCPU Linux)
 
@@ -49,6 +73,8 @@ Full reproducible JSON scorecard: [`benchmarks/latest_scorecard.json`](https://g
 | **Fannie Mae Loan Performance (`2000Q1+`)** | 20,526,001 | 188.24 MB Parquet (108 cols, 26-yr `YYYY-MM-01`) | 69.24s | 296,447 rows/s | `TIER_1_DETERMINISTIC` (`664.0 MB` `VmHWM`, 0 FP) |
 
 Full measured JSON report: [`benchmarks/scale_20m_100m_report.json`](https://github.com/CollinsNyatundo/silentdrift/blob/main/benchmarks/scale_20m_100m_report.json).
+
+These runs certify throughput and memory at scale. Their "0 FP" results are not an independent accuracy measure: the Fannie Mae `YYYY-MM-01` panel exposed a `year_day_swap` false positive that v1.1.3 fixed (`is_monthly_day1_cadence()`) before this run.
 
 ---
 
