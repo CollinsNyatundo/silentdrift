@@ -240,9 +240,20 @@ def _iter_csv_utf16_chunks(
         if has_header:
             header_line = cleaned.rstrip("\r\n") + "\n"
         else:
-            first_data_line = cleaned
+            # A quoted field may span lines: take the whole first record before sizing the header.
+            record = cleaned
+            while record.count('"') % 2 != 0:
+                nxt = next(text_fh, None)
+                if nxt is None:
+                    raise ValueError("Malformed CSV: unclosed quote in first CSV record.")
+                record += nxt
+                if len(record) * 2 > budget_bytes * 2:
+                    raise MemoryBudgetExceededError(
+                        f"First CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                    )
+            first_data_line = record
             header_line = _synthetic_header_line(
-                cleaned.rstrip("\r\n"), delimiter=delimiter, column_names=column_names
+                record.rstrip("\r\n"), delimiter=delimiter, column_names=column_names
             )
         break
 
@@ -428,8 +439,26 @@ def _iter_csv_byte_chunks(
                         return
                     continue
                 if not has_header:
+                    # A quoted field may span lines: extend to the end of the whole first record.
+                    record, rest = cand, buf
+                    while record.count(b'"') % 2 != 0:
+                        nl = rest.find(b"\n")
+                        if nl == -1:
+                            if eof_reached and rest:
+                                record, rest = record + b"\n" + rest, b""
+                            break
+                        record, rest = record + b"\n" + rest[:nl], rest[nl + 1 :]
+                    if record.count(b'"') % 2 != 0:
+                        if eof_reached:
+                            raise ValueError("Malformed CSV: unclosed quote in first CSV record.")
+                        if len(cand) + len(buf) > budget_bytes * 2:
+                            raise MemoryBudgetExceededError(
+                                f"First CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                            )
+                        buf = cand + b"\n" + buf  # wait for the rest of the record
+                        break
                     codec = "utf-8" if enc_norm in ("utf8", "utf-8", "utf8-lossy", "utf-8-sig") else encoding
-                    first_record = cand.rstrip(b"\r").decode(codec, errors="replace")
+                    first_record = record.rstrip(b"\r").decode(codec, errors="replace")
                     header_norm = _synthetic_header_line(
                         first_record, delimiter=delimiter, column_names=column_names
                     ).encode(codec)
@@ -810,6 +839,10 @@ def audit_files_streaming(
     mor_equality_deleted_rows_filtered = 0
     inline_affected = 0
     header_columns: list[str] | None = None
+    # header_row_looks_like_data only applies to names read from a CSV file's first line.
+    csv_header_inferred = has_header and any(
+        not str(p).lower().split("?")[0].endswith(".parquet") for p in resolved_paths
+    )
     pk_null_or_empty = 0
     pk_date_like = 0
     f32_n_valid = 0
@@ -941,7 +974,7 @@ def audit_files_streaming(
             total_rows += b_len
 
             # Additive deterministic checks
-            f_inline = _detect_inline_headers_and_null_bursts(batch_df)
+            f_inline = _detect_inline_headers_and_null_bursts(batch_df, csv_header_inferred=csv_header_inferred)
             inline_affected += f_inline.affected_rows
 
             if resolved_cols.id_col and resolved_cols.id_col in batch_df.columns:
@@ -1374,7 +1407,7 @@ def audit_files_streaming(
 
     core_findings = [
         inline_finding,
-        _detect_header_row_looks_like_data(header_columns or []),
+        _detect_header_row_looks_like_data(header_columns or [], csv_header_inferred=csv_header_inferred),
         year_day_finding,
         pk_finding,
         f32_finding,

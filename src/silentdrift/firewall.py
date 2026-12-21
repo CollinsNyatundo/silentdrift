@@ -250,8 +250,23 @@ def header_row_looks_like_data(columns: Sequence[str]) -> bool:
     return not all(_header_cell_is_year(c) for c in numeric)
 
 
-def _detect_header_row_looks_like_data(columns: Sequence[str]) -> DetectorFinding:
-    """Flag a headerless CSV whose first record was taken as the column names."""
+def _detect_header_row_looks_like_data(columns: Sequence[str], *, csv_header_inferred: bool = True) -> DetectorFinding:
+    """Flag a headerless CSV whose first record was taken as the column names.
+
+    Only meaningful when the names came from a CSV file's first line. For Parquet, JSON or a
+    DataFrame built in code, the names are a schema, so the finding is recorded but never triggers.
+    """
+    if not csv_header_inferred:
+        return DetectorFinding(
+            detector="header_row_looks_like_data",
+            category="INPUT_CONFIG",
+            severity="PASS",
+            triggered=False,
+            metric_value=0.0,
+            threshold=0.0,
+            summary="Column names come from a schema, not a CSV header line; not checked.",
+            affected_rows=0,
+        )
     looks = header_row_looks_like_data(columns)
     return DetectorFinding(
         detector="header_row_looks_like_data",
@@ -270,7 +285,7 @@ def _detect_header_row_looks_like_data(columns: Sequence[str]) -> DetectorFindin
     )
 
 
-def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
+def _detect_inline_headers_and_null_bursts(df: pl.DataFrame, *, csv_header_inferred: bool = False) -> DetectorFinding:
     """Detect repeated CSV header rows (across ANY column) or all-NULL blank rows inside data."""
     n = len(df)
     if n == 0:
@@ -291,7 +306,7 @@ def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
     # Check if >=2 scalar string columns on the same row equal their own column names.
     # When the "header" is itself a data record (headerless file), rows that repeat its
     # values are ordinary data, not embedded headers; header_row_looks_like_data reports it.
-    if header_row_looks_like_data(df.columns):
+    if csv_header_inferred and header_row_looks_like_data(df.columns):
         inline_hdrs = 0
     elif len(str_cols) >= 2:
         hdr_exprs = [(pl.col(c).cast(pl.String) == c).cast(pl.Int32) for c in str_cols]
@@ -886,7 +901,13 @@ class SilentDriftFirewall:
         policy: FirewallPolicy | None = None,
         baseline: BaselineBundle | None = None,
         content_sha256: str | None = None,
+        csv_header_inferred: bool = False,
     ) -> FirewallReceipt:
+        """Audit one in-memory batch.
+
+        Pass ``csv_header_inferred=True`` when the column names were read from a CSV file's first
+        line; only then can ``header_row_looks_like_data`` trigger.
+        """
         t0 = time.perf_counter()
         active_policy = policy or FirewallPolicy()
 
@@ -905,8 +926,8 @@ class SilentDriftFirewall:
         resolved = resolve_columns(df, column_mapping or self.column_mapping)
 
         core_findings = [
-            _detect_inline_headers_and_null_bursts(df),
-            _detect_header_row_looks_like_data(df.columns),
+            _detect_inline_headers_and_null_bursts(df, csv_header_inferred=csv_header_inferred),
+            _detect_header_row_looks_like_data(df.columns, csv_header_inferred=csv_header_inferred),
             _detect_year_day_swap(df, resolved.date_col),
             _detect_ddmmyy_key_wipe(df, resolved.id_col),
             _detect_float32_quantization(df, resolved.price_col),
@@ -1046,4 +1067,5 @@ class SilentDriftFirewall:
             column_mapping=column_mapping,
             policy=policy,
             baseline=baseline,
+            csv_header_inferred=has_header,
         )

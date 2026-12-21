@@ -45,7 +45,7 @@ def _verdict(receipt: object) -> Verdict:
 
 def eval_eager(path: Path, has_header: bool = True, column_names: list[str] | None = None) -> Verdict:
     df = _load_dataset_frame(path, has_header=has_header, column_names=column_names)
-    return _verdict(SilentDriftFirewall().evaluate_dataframe(df, dataset_name="vv"))
+    return _verdict(SilentDriftFirewall().evaluate_dataframe(df, dataset_name="vv", csv_header_inferred=has_header))
 
 
 def eval_stream(path: Path, has_header: bool = True, column_names: list[str] | None = None) -> Verdict:

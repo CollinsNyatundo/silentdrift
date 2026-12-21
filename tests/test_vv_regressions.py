@@ -13,7 +13,7 @@ import pytest
 from _vv_data import ADULT_HEADER, adult_like_rows, to_csv_bytes
 
 from silentdrift import SilentDriftFirewall
-from silentdrift.cli import _load_dataset_frame
+from silentdrift.cli import _is_parquet_target, _load_dataset_frame
 from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, TIER_3_HARD_REFUSAL
 from silentdrift.lakehouse import audit_files_streaming
 
@@ -24,7 +24,12 @@ def _triggered(receipt: object) -> dict[str, str]:
 
 def _eval_eager(path: Path, **kw: object) -> object:
     df = _load_dataset_frame(path, **kw)  # type: ignore[arg-type]
-    return SilentDriftFirewall().evaluate_dataframe(df, dataset_name=path.stem)
+    # Same rule as the CLI: names read from a CSV file's first line are checked as a header.
+    return SilentDriftFirewall().evaluate_dataframe(
+        df,
+        dataset_name=path.stem,
+        csv_header_inferred=bool(kw.get("has_header", True)) and not _is_parquet_target(str(path)),
+    )
 
 
 def _eval_stream(path: Path, **kw: object) -> object:
@@ -174,3 +179,62 @@ def test_header_finding_contract(tmp_path: Path) -> None:
         assert len(found) == 1
         assert found[0].category == "INPUT_CONFIG"
         assert found[0].triggered is False
+
+
+# --- PR #10 review findings ---------------------------------------------------------------
+
+
+def _numeric_named_frame() -> object:
+    import polars as pl
+
+    # Column names that look like data: fine for a schema, suspicious only for a CSV header line.
+    return pl.DataFrame({"1": ["a", "b", "c"], "2.5": ["x", "y", "z"], "2024-01-01": ["p", "q", "r"]})
+
+
+def test_schema_column_names_are_not_checked_as_csv_header(tmp_path: Path) -> None:
+    df = _numeric_named_frame()
+    receipt = SilentDriftFirewall().evaluate_dataframe(df, dataset_name="json")  # type: ignore[arg-type]
+    assert "header_row_looks_like_data" not in _triggered(receipt)
+    assert receipt.adjudication_tier == TIER_1_DETERMINISTIC
+
+    pq = tmp_path / "numeric_names.parquet"
+    df.write_parquet(pq)  # type: ignore[attr-defined]
+    for r in (_eval_eager(pq), _eval_stream(pq)):
+        assert "header_row_looks_like_data" not in _triggered(r)
+        assert r.adjudication_tier == TIER_1_DETERMINISTIC  # type: ignore[attr-defined]
+
+
+def test_api_json_endpoint_does_not_flag_numeric_keys() -> None:
+    import polars as pl
+
+    from silentdrift.firewall import _detect_header_row_looks_like_data
+
+    names = pl.DataFrame({"1": [1], "2": [2], "3": [3]}).columns
+    assert _detect_header_row_looks_like_data(names, csv_header_inferred=False).triggered is False
+    assert _detect_header_row_looks_like_data(names, csv_header_inferred=True).triggered is True
+
+
+@pytest.mark.parametrize("encoding", ["utf8", "utf-16"])
+@pytest.mark.parametrize("evaluate", ["eager", "stream"])
+def test_headerless_first_record_with_quoted_newline(tmp_path: Path, encoding: str, evaluate: str) -> None:
+    rows = adult_like_rows(300)
+    first = [*rows[0][:-1], '"multi\nline\n\nnote"']
+    lines_headed = [",".join(ADULT_HEADER), ",".join(first)] + [",".join(r) for r in rows[1:]]
+    lines_headerless = lines_headed[1:]
+    codec = "utf-8" if encoding == "utf8" else "utf-16"
+    headed = tmp_path / "h.csv"
+    headerless = tmp_path / "n.csv"
+    headed.write_bytes(("\n".join(lines_headed) + "\n").encode(codec))
+    headerless.write_bytes(("\n".join(lines_headerless) + "\n").encode(codec))
+
+    if evaluate == "eager":
+        if encoding != "utf8":
+            pytest.skip("the in-memory loader reads utf-8")
+        base = _eval_eager(headed)
+        got = _eval_eager(headerless, has_header=False, column_names=ADULT_HEADER)
+    else:
+        base = _eval_stream(headed, encoding=encoding)
+        got = _eval_stream(headerless, encoding=encoding, has_header=False, column_names=ADULT_HEADER)
+    assert got.adjudication_tier == base.adjudication_tier  # type: ignore[attr-defined]
+    assert _triggered(got).keys() == _triggered(base).keys()
+    assert got.row_count == base.row_count == len(rows)  # type: ignore[attr-defined]

@@ -68,6 +68,10 @@ def _parse_storage_options(raw: str | None) -> dict[str, Any] | None:
     return loaded
 
 
+def _is_parquet_target(target: str) -> bool:
+    return target.lower().split("?")[0].endswith(".parquet")
+
+
 def _load_dataset_frame(
     path: Path | str,
     *,
@@ -702,6 +706,7 @@ def _main(argv: list[str] | None = None) -> int:
                 content_sha256=file_sha,
                 policy=policy,
                 baseline=baseline,
+                csv_header_inferred=not args.no_header and not _is_parquet_target(str(target_obj)),
             )
             registry_findings_dicts: list[dict[str, Any]] | None = None
             if reg is not None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import json
 import logging
@@ -529,7 +530,9 @@ def create_app(
             )
 
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
-        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, dataset_name, raw, False)
+        receipt = await run_in_threadpool(
+            functools.partial(fw.evaluate_dataframe, df, dataset_name, raw, False, csv_header_inferred=True)
+        )
         await run_in_threadpool(store.save_receipt, receipt)
         metrics.record(receipt)
 
