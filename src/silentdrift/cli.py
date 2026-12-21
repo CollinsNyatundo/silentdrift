@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from silentdrift import __version__, licensing
 from silentdrift.attestation import compute_file_manifest
 from silentdrift.bak_extractor import extract_sale_2019_bak
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
+from silentdrift.csv_io import validate_column_names
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
     ColumnMapping,
@@ -74,7 +76,10 @@ def _load_dataset_frame(
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
     max_cell_bytes: int | None = None,
+    has_header: bool = True,
+    column_names: Sequence[str] | None = None,
 ) -> pl.DataFrame:
+    validate_column_names(column_names, has_header)
     target_str = str(path)
     if target_str.lower().split("?")[0].endswith(".parquet"):
         return pl.read_parquet(target_str, storage_options=storage_options)
@@ -87,6 +92,8 @@ def _load_dataset_frame(
             comment_prefix=comment_prefix,
             storage_options=storage_options,
             max_cell_bytes=max_cell_bytes,
+            has_header=has_header,
+            column_names=column_names,
         )
     )
     if chunks:
@@ -126,6 +133,28 @@ def _build_builtin_golden(rows: int = 25000) -> pl.DataFrame:
             }
         )
     return pl.DataFrame(records)
+
+
+def _add_header_flags(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--no-header",
+        action="store_true",
+        help="The CSV has no header row: read the first line as data (columns are named column_0.. "
+        "unless --column-names is given)",
+    )
+    parser.add_argument(
+        "--column-names",
+        type=str,
+        default=None,
+        help="Comma-separated column names for a headerless CSV (requires --no-header)",
+    )
+
+
+def _parse_column_names(args: argparse.Namespace) -> list[str] | None:
+    raw = getattr(args, "column_names", None)
+    names = [c.strip() for c in raw.split(",")] if raw else None
+    validate_column_names(names, has_header=not getattr(args, "no_header", False))
+    return names
 
 
 def _add_validation_flags(
@@ -255,6 +284,7 @@ def _main(argv: list[str] | None = None) -> int:
     p_val.add_argument("--registry", type=Path, default=None)
     p_val.add_argument("--fail-on-refusal", action="store_true")
     _add_validation_flags(p_val)
+    _add_header_flags(p_val)
 
     p_ci = sub.add_parser("ci-gate", help="GitHub Actions PR gate emitting step summary & action outputs")
     p_ci.add_argument("csv_path", type=str)
@@ -271,6 +301,7 @@ def _main(argv: list[str] | None = None) -> int:
         help="Exit 2 on TIER_3_HARD_REFUSAL (default: enabled for ci-gate; pass --no-fail-on-refusal for advisory mode)",
     )
     _add_validation_flags(p_ci)
+    _add_header_flags(p_ci)
 
     p_base = sub.add_parser("baseline", help="Create portable 1D statistical baseline bundles (baseline.json)")
     base_sub = p_base.add_subparsers(dest="baseline_cmd", required=True)
@@ -554,6 +585,7 @@ def _main(argv: list[str] | None = None) -> int:
             baseline = BaselineBundle.from_json(args.baseline) if args.baseline is not None else None
             reg = PathologyRegistry.from_json(args.registry) if args.registry is not None else None
             storage_opts = _parse_storage_options(args.storage_options)
+            column_names = _parse_column_names(args)
         except Exception as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return EXIT_RUNTIME_ERROR
@@ -631,6 +663,8 @@ def _main(argv: list[str] | None = None) -> int:
                     comment_prefix=args.comment_prefix,
                     max_cell_bytes=args.max_cell_bytes,
                     ml_baseline_df=ml_base_df,
+                    has_header=not args.no_header,
+                    column_names=column_names,
                 )
             except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
                 print(f"Validation/streaming error: {exc}", file=sys.stderr)
@@ -651,6 +685,8 @@ def _main(argv: list[str] | None = None) -> int:
                     comment_prefix=args.comment_prefix,
                     storage_options=storage_opts,
                     max_cell_bytes=args.max_cell_bytes,
+                    has_header=not args.no_header,
+                    column_names=column_names,
                 )
             except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
                 print(f"CSV/Parquet parse error: {exc}", file=sys.stderr)
