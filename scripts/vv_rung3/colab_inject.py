@@ -1,6 +1,11 @@
 """Rung 3a: detection on real backgrounds before and after the 2.8.0 fixes. Runs on a fresh Colab VM.
 
-Usage: python colab_inject.py <before SHA> <after SHA> <shard index> <shard count>
+Usage: python colab_inject.py <before SHA> <after SHA> <shard index> <shard count> [<manifest SHA> <manifest path>]
+
+Rung 3a reads benchmarks/heldout/manifest.json at the before SHA. Rung 3b passes the SHA and
+path of its own manifest (benchmarks/heldout_r3/manifest.json); every frozen non-zip file
+without ground truth is run. Each original also gets `raw_check`, the counts the rung-3b
+protocol uses to confirm a refusal, computed without SilentDrift.
 
 See docs/validation/rung3-injection-protocol.md. For each frozen rung-2 file: download and check
 its SHA-256, build the background and the injected variants, then run every variant through
@@ -195,6 +200,48 @@ def load_background(path: Path, fmt: str) -> Any:
     return pl.read_csv(path, infer_schema=False, n_rows=rows, null_values=[""])
 
 
+MISSING_TOKENS = {"", "nan", "null"}
+
+
+def raw_check(path: Path, fmt: str) -> dict[str, Any]:
+    """Raw-file evidence for adjudication (rung-3b protocol), without SilentDrift.
+
+    header_equal_rows: data rows equal to the header (case and spaces ignored).
+    interior_missing_rows: rows between records whose cells are all empty or NaN/NULL/null.
+    not_utf8: strict UTF-8 decode fails. ragged_rows: rows with more fields than the first row.
+    """
+    import csv
+
+    if fmt == "parquet":
+        return {"format": "parquet"}
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8")
+        not_utf8 = False
+    except UnicodeDecodeError:
+        text = data.decode("utf-8", errors="replace")
+        not_utf8 = True
+    rows = list(csv.reader(text.splitlines()))
+    while rows and all(c.strip() == "" for c in rows[-1]):
+        rows.pop()
+    header = [c.strip().lower() for c in rows[0]] if rows else []
+    header_equal = missing = ragged = 0
+    for r in rows[1:]:
+        cells = [c.strip() for c in r]
+        if [c.lower() for c in cells] == header:
+            header_equal += 1
+        elif all(c.lower() in MISSING_TOKENS for c in cells):
+            missing += 1
+        if len(r) > len(header):
+            ragged += 1
+    return {
+        "header_equal_rows": header_equal,
+        "interior_missing_rows": missing,
+        "not_utf8": not_utf8,
+        "ragged_rows": ragged,
+    }
+
+
 def prepare(rec: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {k: rec.get(k) for k in ("source", "source_id", "sha256", "format")}
     try:
@@ -208,6 +255,10 @@ def prepare(rec: dict[str, Any]) -> dict[str, Any]:
     orig = d / ("original.parquet" if rec["format"] == "parquet" else "original.csv")
     orig.write_bytes(body)
     jobs = {"original": {"path": str(orig), "column": None}}
+    try:
+        out["raw_check"] = raw_check(orig, rec["format"])
+    except Exception as exc:  # noqa: BLE001
+        out["raw_check"] = {"error": type(exc).__name__}
     try:
         jobs.update(build_variants(load_background(orig, rec["format"]), d))
         status = "ok"
@@ -244,9 +295,15 @@ def main(argv: list[str]) -> int:
     sd_before, sd_after = WORK / "sd_before", WORK / "sd_after"
     install(before, sd_before)
     install(after, sd_after)
-    raw = fetch(f"https://raw.githubusercontent.com/{REPO}/{before}/benchmarks/heldout/manifest.json")
+    man_sha = argv[5] if len(argv) > 6 else before
+    man_path = argv[6] if len(argv) > 6 else "benchmarks/heldout/manifest.json"
+    raw = fetch(f"https://raw.githubusercontent.com/{REPO}/{man_sha}/{man_path}")
     manifest = json.loads(raw)
-    todo = [r for r in manifest["files"] if r.get("frozen") and r["format"] != "zip" and r["source"] in ("openml", "datagov", "uci")]
+    todo = [
+        r
+        for r in manifest["files"]
+        if r.get("frozen") and r["format"] != "zip" and r["source"] not in ("raha", "rein") and not r.get("ground_truth")
+    ]
     todo = [r for i, r in enumerate(todo) if i % shards == shard]
     print(f"rung3a shard={shard}/{shards} n={len(todo)} manifest_sha256={hashlib.sha256(raw).hexdigest()}", flush=True)
     t0 = time.perf_counter()
