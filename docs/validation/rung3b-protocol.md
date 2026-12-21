@@ -52,4 +52,4 @@ Results are published as measured, whether or not the targets are met.
 
 ## Amendments
 
-None yet.
+- 2026-12-21, before the freeze (candidate list built, no file downloaded, no SilentDrift run). Added a detection test on these fresh files, because rung 3a led to a change in `ddmmyy_key_wipe` and its own rerun is in-sample. Every frozen file also gets the rung-3a background and injected variants (`docs/validation/rung3-injection-protocol.md`, including the 2,000,000-cell cap), run under 2.7.0 (`4873256`) and the 2.8.0 SHA of the main run. Pass rule: no file lost, where lost means detected by 2.7.0 and not by 2.8.0, **except** files where 2.7.0 already fired the target detector on the un-injected background (decided now, from the cause found in rung 3a). Such files are listed, not hidden. Detection rates are reported with Clopper-Pearson intervals, as measured.

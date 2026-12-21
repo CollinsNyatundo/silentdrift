@@ -282,3 +282,16 @@ def test_unreadable_receipt_contract(tmp_path: Path) -> None:
     assert [f.detector for f in receipt.findings] == ["input_unreadable"]
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL
     assert receipt.row_count == 0 and len(receipt.receipt_sha256) == 64
+
+
+def test_small_integer_key_wiped_to_empty_is_still_refused() -> None:
+    """Found by rung 3a: DDMMYY coercion of ids 1..n gives day 00, so the key becomes empty with no dates.
+
+    The column is still unique where filled and nothing else identifies rows, so it is a key.
+    """
+    n = 800
+    ids = [str(i) if i % 50 == 0 else None for i in range(1, n + 1)]
+    df = pl.DataFrame({"id": ids, "species": [("a", "b", "c")[i % 3] for i in range(n)], "len": [f"{i % 9}.5" for i in range(n)]})
+    receipt = _eval(df)
+    assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
+    assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"  # type: ignore[attr-defined]

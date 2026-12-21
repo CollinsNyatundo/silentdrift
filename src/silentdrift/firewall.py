@@ -569,10 +569,10 @@ class KeyEvidence:
 def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: bool) -> DetectorFinding:
     """Grade a key-wipe signal by how sure we are that ``id_col`` is the key.
 
-    TIER_3 (CRITICAL) needs key evidence: a key the caller declared, or ISO-date values in a
-    column that looks like a key (unique where filled, no fully filled unique alternative).
-    A key guessed from its name whose only problem is empty cells is flagged (MEDIUM, TIER_2):
-    an optional reference field looks exactly like that.
+    TIER_3 (CRITICAL) needs key evidence: a key the caller declared, or a guessed column that
+    looks like a key (its filled non-date values are unique and no fully filled, fully unique
+    ID-named column sits beside it). Otherwise the signal is flagged (MEDIUM, TIER_2): an
+    optional reference field or a code column with empty cells looks exactly like a wiped key.
     """
     if not id_col or ev.rows == 0:
         return DetectorFinding(
@@ -590,7 +590,7 @@ def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: boo
     corrupt = ev.null_or_empty + ev.date_like
     rate = corrupt / n
     triggered = null_hit or date_hit
-    hard = triggered and (declared or (date_hit and ev.key_like))
+    hard = triggered and (declared or ev.key_like)
     counts = f"{ev.null_or_empty:,d} NULL/empty IDs and {ev.date_like:,d} date-coerced IDs ({rate*100:.1f}% affected)"
     if not triggered:
         summary = f"Primary key '{id_col}' integrity verified."
@@ -600,7 +600,7 @@ def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: boo
         why = (
             f"'{', '.join(sorted(ev.alternative_keys))}' is fully filled and unique"
             if ev.alternative_keys
-            else ("its filled values repeat" if not ev.unique_where_filled else "it was guessed from its name")
+            else "its filled values repeat"
         )
         summary = (
             f"'{id_col}' was taken as the key from its name, but {why}, so it may not be the key: {counts}. "
