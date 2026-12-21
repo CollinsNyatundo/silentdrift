@@ -108,3 +108,42 @@ def test_v10_schemas_and_enums_frozen() -> None:
         "skipped_delete_files",
         "metadata",
     }
+
+
+# Core detectors every receipt carries, with their category. Adding, removing or recategorising
+# one changes what consumers see in receipts, so it must be a deliberate edit here.
+# header_row_looks_like_data / INPUT_CONFIG was added in 2.7.0.
+FROZEN_CORE_DETECTORS = {
+    "inline_headers_and_nulls": "STRUCTURAL_HARD",
+    "header_row_looks_like_data": "INPUT_CONFIG",
+    "year_day_swap": "STRUCTURAL_HARD",
+    "ddmmyy_key_wipe": "STRUCTURAL_HARD",
+    "float32_quantization": "FINANCIAL_PRECISION",
+    "geo_entropy_birthday_paradox": "STATISTICAL_SYNTHETIC",
+    "weekday_uniformity": "STATISTICAL_SYNTHETIC",
+}
+
+
+def test_v10_core_detectors_and_categories_frozen(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import polars as pl
+
+    from silentdrift import SilentDriftFirewall
+    from silentdrift.lakehouse import audit_files_streaming
+
+    df = pl.DataFrame(
+        {
+            "txn_id": [str(i) for i in range(1, 201)],
+            "amount": [f"{i}.25" for i in range(200)],
+            "created_at": ["2024-01-%02d" % (i % 28 + 1) for i in range(200)],
+        }
+    )
+    eager = SilentDriftFirewall().evaluate_dataframe(df, dataset_name="contract", csv_header_inferred=True)
+    path = tmp_path / "contract.csv"
+    df.write_csv(path)
+    streamed = audit_files_streaming(
+        [path], engine="polars", table_uri=str(path), snapshot_id_or_version="contract"
+    ).receipt
+    schema_only = SilentDriftFirewall().evaluate_dataframe(df, dataset_name="contract")  # JSON/Parquet path
+    for receipt in (eager, streamed, schema_only):
+        assert {f.detector: f.category for f in receipt.findings} == FROZEN_CORE_DETECTORS
+        assert len(receipt.findings) == len(FROZEN_CORE_DETECTORS)
