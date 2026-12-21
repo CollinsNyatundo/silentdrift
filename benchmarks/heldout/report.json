@@ -1,0 +1,843 @@
+{
+ "manifest": {
+  "frozen_at": "2026-12-21T11:03:49+00:00",
+  "files": 947,
+  "frozen": 877,
+  "skipped": {
+   "http_404": 6,
+   "http_403": 33,
+   "over_200mb": 26,
+   "fetch_error:URLError": 1,
+   "http_500": 4
+  }
+ },
+ "run": {
+  "git_sha": [
+   "9ebceb1d7a3c0b884417832d502423da2cdcf36d"
+  ],
+  "silentdrift_version": [
+   "silentdrift 2.7.0"
+  ],
+  "python": [
+   "3.13.18"
+  ],
+  "shards": 12
+ },
+ "heldout_real": {
+  "outcomes": {
+   "verdict": 819,
+   "changed_since_freeze": 8,
+   "read_error": 25,
+   "download_failed": 5
+  },
+  "evaluated": 844,
+  "by_source": {
+   "datagov": 257,
+   "openml": 397,
+   "uci": 190
+  },
+  "headline_tier3_false_positive": {
+   "x": 7,
+   "n": 844,
+   "rate": 0.008294,
+   "ci95": [
+    0.003341,
+    0.017013
+   ]
+  },
+  "raw_tier3": {
+   "x": 16,
+   "n": 844,
+   "rate": 0.018957,
+   "ci95": [
+    0.010874,
+    0.030603
+   ]
+  },
+  "tier2": {
+   "x": 28,
+   "n": 844,
+   "rate": 0.033175,
+   "ci95": [
+    0.022156,
+    0.047592
+   ]
+  },
+  "read_error": {
+   "x": 25,
+   "n": 844,
+   "rate": 0.029621,
+   "ci95": [
+    0.019259,
+    0.043417
+   ]
+  },
+  "timeout": {
+   "x": 0,
+   "n": 844,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.004361
+   ]
+  },
+  "tier3_confirmed_defect": 9,
+  "detectors": {
+   "ddmmyy_key_wipe": {
+    "fired": 5,
+    "fired_in_tier3_confirmed": 0,
+    "fired_in_tier3_unconfirmed": 5,
+    "fire_rate": {
+     "x": 5,
+     "n": 819,
+     "rate": 0.006105,
+     "ci95": [
+      0.001985,
+      0.014189
+     ]
+    }
+   },
+   "float32_quantization": {
+    "fired": 4,
+    "fired_in_tier3_confirmed": 0,
+    "fired_in_tier3_unconfirmed": 0,
+    "fire_rate": {
+     "x": 4,
+     "n": 819,
+     "rate": 0.004884,
+     "ci95": [
+      0.001332,
+      0.012457
+     ]
+    }
+   },
+   "header_row_looks_like_data": {
+    "fired": 4,
+    "fired_in_tier3_confirmed": 0,
+    "fired_in_tier3_unconfirmed": 0,
+    "fire_rate": {
+     "x": 4,
+     "n": 819,
+     "rate": 0.004884,
+     "ci95": [
+      0.001332,
+      0.012457
+     ]
+    }
+   },
+   "inline_headers_and_nulls": {
+    "fired": 11,
+    "fired_in_tier3_confirmed": 10,
+    "fired_in_tier3_unconfirmed": 1,
+    "fire_rate": {
+     "x": 11,
+     "n": 819,
+     "rate": 0.013431,
+     "ci95": [
+      0.006723,
+      0.023904
+     ]
+    }
+   },
+   "weekday_uniformity": {
+    "fired": 20,
+    "fired_in_tier3_confirmed": 0,
+    "fired_in_tier3_unconfirmed": 0,
+    "fire_rate": {
+     "x": 20,
+     "n": 819,
+     "rate": 0.02442,
+     "ci95": [
+      0.014979,
+      0.037464
+     ]
+    }
+   },
+   "year_day_swap": {
+    "fired": 1,
+    "fired_in_tier3_confirmed": 0,
+    "fired_in_tier3_unconfirmed": 1,
+    "fire_rate": {
+     "x": 1,
+     "n": 819,
+     "rate": 0.001221,
+     "ci95": [
+      3.1e-05,
+      0.006784
+     ]
+    }
+   }
+  },
+  "tier3_files": [
+   {
+    "source": "datagov",
+    "source_id": "http://datainventory.doi.gov/id/dataset/FWS_ServCat_135773",
+    "sha256": "bda3ca7460a972ceff0176888c51eb429a7456596dab32a539d3116860826031",
+    "rows": 21261,
+    "fired": [
+     {
+      "detector": "ddmmyy_key_wipe",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Primary key corruption on 'Reference': 20,899 NULL/empty IDs and 0 date-coerced IDs (98.3% affected)."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://doi.org/10.23719/1522409",
+    "sha256": "45a3d3283ae7a7fc47a980791d9c2c0ebf166e5625c381c7c4546a338e4c41ef",
+    "rows": 1227,
+    "fired": [
+     {
+      "detector": "ddmmyy_key_wipe",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Primary key corruption on 'REFERENCE': 357 NULL/empty IDs and 0 date-coerced IDs (29.1% affected)."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/134187",
+    "sha256": "08914420051114beb2b8215fe1735f6aa5f611b2fec9ef1638f0ade503ac49fb",
+    "rows": 99,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 1 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 1
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "openml",
+    "source_id": "4563",
+    "sha256": "4436992cbe6b142078c30c4544bd103ba2cf99fc6c2f8ae30bcd8fa488ff57ec",
+    "rows": 178526,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 4400 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 4400
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1237",
+    "sha256": "8d6f5c3da411ed40293317d4beaf4ad605fd0c25a1faaba2ff8b698e51496d12",
+    "rows": 934,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 8 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 8
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "http://datainventory.doi.gov/id/dataset/NPS_DataStore_2240638",
+    "sha256": "a0c0886ef914963603969531745c14f1ac69dcaaf9ea0dbffb2948739d5298a5",
+    "rows": 82,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 4 all-NULL blank rows."
+     },
+     {
+      "detector": "ddmmyy_key_wipe",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Primary key corruption on 'MegaDB ID': 35 NULL/empty IDs and 0 date-coerced IDs (42.7% affected)."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 4
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72359",
+    "sha256": "360a1c1cdbfce62463e8f9300fc6c3e3e7dc3823178c0f3441e9a963bf9f6954",
+    "rows": 58,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 3 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 3
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72360",
+    "sha256": "ad2ce10bebdbbeafa606b55bd9e8d1564c9f32b62f09c60bb51b4782ac61ffa0",
+    "rows": 15,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 2 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 2
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://www.arcgis.com/home/item.html?id=673b09f1fecd4a53ad8a8b6d2305958b&sublayer=20",
+    "sha256": "095de932883f678203d0ed78a7edc58deedc9a17609ef9017b675138a0dd64ac",
+    "rows": 165910,
+    "fired": [
+     {
+      "detector": "ddmmyy_key_wipe",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Primary key corruption on 'universalreferenceid': 132,052 NULL/empty IDs and 0 date-coerced IDs (79.6% affected)."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "uci",
+    "source_id": "938",
+    "sha256": "199553cdbc1eec4f6e59ef48d6a911c979a11fe214280d5582ea3f7cb72fce72",
+    "rows": 782,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 1 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72361",
+    "sha256": "86eaaa9734d49e15a39aeb51c943a04752481558357298a1512788774cceb26c",
+    "rows": 50,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 4 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 4
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "HRSA-OFAAM-20",
+    "sha256": "b7bd789169600a5a769d7cfb230d7b6ab3a23b7a3ada2d68f5a1e64a24686beb",
+    "rows": 18053,
+    "fired": [
+     {
+      "detector": "year_day_swap",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Year/Day swap detected on 'Project Period Start Date': 62 distinct years while 97.6% of rows collapse onto <=2 day-of-month values."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table02.csv",
+    "sha256": "4de2b58a567825967ec915729d9898eb6ff9fa7fc23bdf99d85978e18dbdda96",
+    "rows": 5122,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 145 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 145
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table03.csv",
+    "sha256": "b97e46b868862fad432ffd03e350f1187d0061199b61f5b666d19b93b2f72b2a",
+    "rows": 5124,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 147 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 147
+    },
+    "adjudication": "confirmed_defect"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://www.arcgis.com/home/item.html?id=3e40c092b12b4d418a8bb1755aef4104&sublayer=166",
+    "sha256": "32f0c46f70ebf1621850624790c7ef1fcd07c8b01050ec508e2e3a8812cdaa32",
+    "rows": 2835,
+    "fired": [
+     {
+      "detector": "ddmmyy_key_wipe",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Primary key corruption on 'RDWY_ID': 1,883 NULL/empty IDs and 0 date-coerced IDs (66.4% affected)."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 0
+    },
+    "adjudication": "false_positive"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table04.csv",
+    "sha256": "a154071bde710acc51f764e29b870eba11b680f861596e33411f32d0a2097ea3",
+    "rows": 4984,
+    "fired": [
+     {
+      "detector": "inline_headers_and_nulls",
+      "category": "STRUCTURAL_HARD",
+      "summary": "Detected 0 embedded CSV header rows and 107 all-NULL blank rows."
+     }
+    ],
+    "independent_check": {
+     "header_equal_rows": 0,
+     "interior_empty_rows": 107
+    },
+    "adjudication": "confirmed_defect"
+   }
+  ],
+  "read_error_causes": {
+   "CSV/Parquet parse error: invalid utf-8 sequence": 13,
+   "Consider setting 'truncate_ragged_lines=True'.": 11,
+   "\t[2] 'sink'": 1
+  },
+  "false_positive_notes": {
+   "http://datainventory.doi.gov/id/dataset/FWS_ServCat_135773": "ddmmyy_key_wipe treated 'Reference' as the primary key. It is a sparsely filled text field: 17 distinct non-empty values, many just a quote mark. The file's unique keys are OID_ and objectid. Cause: the key column is guessed from its name.",
+   "https://doi.org/10.23719/1522409": "ddmmyy_key_wipe treated 'REFERENCE' as the primary key. It holds citation text ('Diatoms of US', 'Potapova&Hamilton 2007'), 139 distinct values with repeats; no column in the file is unique. Cause: the key column is guessed from its name.",
+   "http://datainventory.doi.gov/id/dataset/NPS_DataStore_2240638": "Two detectors fired. inline_headers_and_nulls is correct: the raw file has empty rows at lines 33, 38, 46 and 54 inside the data. ddmmyy_key_wipe treated 'MegaDB ID' (35 of 82 empty) as the primary key; no column in the file is unique, so it is not a key. Counted as a false positive because one fired detector is unconfirmed.",
+   "https://www.arcgis.com/home/item.html?id=673b09f1fecd4a53ad8a8b6d2305958b&sublayer=20": "ddmmyy_key_wipe treated 'universalreferenceid' as the primary key. It is an optional cross-reference: unique where filled, but empty in 132,052 of 165,910 rows. The real keys are OBJECTID and id3dhp.",
+   "938": "inline_headers_and_nulls counted 1 all-NULL row. Row 430 of the UCI CSV has 'NaN' in every cell: a fully missing record. SilentDrift reads 'NaN' as NULL, so the count is right, but the pre-registered check counts only empty cells, so the rule records it as a false positive. Arguably a real defect; the rule is kept as written.",
+   "HRSA-OFAAM-20": "year_day_swap read 'Project Period Start Date' as swapped because 97.6% of dates fall on two day-of-month values. The raw dates are real: 14,562 of 18,053 start on the 1st and 3,058 on the 30th, because grant periods start at month boundaries.",
+   "https://www.arcgis.com/home/item.html?id=3e40c092b12b4d418a8bb1755aef4104&sublayer=166": "ddmmyy_key_wipe treated 'RDWY_ID' as the primary key. It has 2 distinct values (1 and 2) and is empty in 1,883 of 2,835 rows, so it is a roadway code, not a key. The real key is OBJECTID."
+  },
+  "read_errors": [
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table11.csv",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "uci",
+    "source_id": "58",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1196",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "AEC40436-E5D1-4AD9-BFF4-0654966EC3BF",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://data.transportation.gov/api/views/xegp-m7m8",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table12.csv",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "uci",
+    "source_id": "38",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "ark:/88434/mds2-2298",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table13.csv",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "mcc-disagg-003",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "slaa-2022",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "4300",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "VA-VBA-INS2010-001",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "http://datainventory.doi.gov/id/dataset/FWS_ServCat_154534",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1227",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "uci",
+    "source_id": "148",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://doi.org/10.23719/1531733",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "uci",
+    "source_id": "22",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/2007",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "openml",
+    "source_id": "42088",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: parquet: File out of specification: The file must end with PAR1\n\nThis error occurred with the following context stack:\n\t[1] 'parquet scan'\n\t[2] 'sink'\n\n"
+   },
+   {
+    "source": "uci",
+    "source_id": "270",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/Data_Briefs/db034/fig02.csv#x2013;%201%20KB%5D</a>%20",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/Data_Briefs/db034/fig04.csv#x2013;%201%20KB%5D</a>%20",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "630C3CAA-B678-45FC-8641-E91C591BE13F",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   },
+   {
+    "source": "datagov",
+    "source_id": "USDA-ERS-05398",
+    "exit_code": 1,
+    "stderr": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+   }
+  ]
+ },
+ "third_party_ground_truth": {
+  "evaluated": 19,
+  "pairs_by_source": {
+   "raha": 4,
+   "rein": 8
+  },
+  "dirty_flag_rate": {
+   "x": 0,
+   "n": 12,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.264648
+   ]
+  },
+  "clean_flag_rate": {
+   "x": 0,
+   "n": 7,
+   "rate": 0.0,
+   "ci95": [
+    0.0,
+    0.409616
+   ]
+  },
+  "confusion_by_detector": {
+   "any_flag (tier != TIER_1)": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "refusal (TIER_3)": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "ddmmyy_key_wipe": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "float32_quantization": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "header_row_looks_like_data": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "inline_headers_and_nulls": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "weekday_uniformity": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   },
+   "year_day_swap": {
+    "TP": 0,
+    "FN": 12,
+    "FP": 0,
+    "TN": 7
+   }
+  },
+  "files": [
+   {
+    "source": "raha",
+    "source_id": "hospital/dirty",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/soccer_PLAYER/dirty01.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "rayyan/clean",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/soccer_PLAYER/dirty02.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "rayyan/dirty",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/bikes/clean.csv",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/bikes/dirty01.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/bikes/dirty02.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/bikes/dirty03.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "beers/clean",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/smart_factory/clean.csv",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "beers/dirty",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/smart_factory/dirty01.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "flights/clean",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/smart_factory/dirty02.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "flights/dirty",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/smart_factory/dirty03.csv",
+    "ground_truth": "dirty",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "raha",
+    "source_id": "hospital/clean",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   },
+   {
+    "source": "rein",
+    "source_id": "DATASETS_REIN/soccer_PLAYER/clean.csv",
+    "ground_truth": "clean",
+    "tier": "TIER_1_DETERMINISTIC",
+    "fired": []
+   }
+  ]
+ }
+}
