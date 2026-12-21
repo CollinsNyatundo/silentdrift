@@ -120,3 +120,12 @@ measured rate is published with every false positive listed and explained.
 
 Nothing in the detectors changes in this PR. Tuning a detector on this set would make it a
 training set. Fixes go in a later PR and are measured on a fresh held-out set.
+
+## Amendment, 2026-12-21, before the run
+
+The first freeze showed that `rein_data.zip` names its dirty files `dirty01.csv`, `dirty02.csv`
+and `dirty03.csv`, not `dirty.csv`. The archive holds four datasets: adult, bikes,
+smart_factory and soccer_PLAYER. The freeze now takes `<dataset>/clean.csv` and every
+`<dataset>/dirtyNN.csv`. The adult pair is left out under the "previously seen data" rule,
+because SilentDrift was already run and tuned on UCI adult. The freeze was run again from
+scratch, and only that second manifest is committed. No SilentDrift run had happened.

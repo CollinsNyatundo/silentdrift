@@ -13,6 +13,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import sys
 import time
 import urllib.request
@@ -22,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 MAX_BYTES = 200 * 1024 * 1024
+REIN_MEMBER = re.compile(r"clean\.csv|dirty\d*\.csv")
 UA = {"User-Agent": "silentdrift-heldout-freeze/1.0"}
 
 
@@ -63,7 +65,9 @@ def freeze_entry(entry: dict[str, Any]) -> list[dict[str, Any]]:
         for info in sorted(zf.infolist(), key=lambda i: i.filename):
             name = info.filename
             leaf = name.rsplit("/", 1)[-1].lower()
-            if leaf not in ("clean.csv", "dirty.csv") or "__macosx" in name.lower():
+            # Layout: DATASETS_REIN/<dataset>/clean.csv and dirtyNN.csv. Adult is left out:
+            # SilentDrift was already tuned on UCI adult (protocol, previously seen data).
+            if not REIN_MEMBER.fullmatch(leaf) or "__macosx" in name.lower() or "/adult/" in name.lower():
                 continue
             data = zf.read(info)
             out.append(
@@ -73,7 +77,7 @@ def freeze_entry(entry: dict[str, Any]) -> list[dict[str, Any]]:
                     "title": f"REIN {name}",
                     "format": "csv",
                     "archive_member_of": rec["sha256"],
-                    "ground_truth": "dirty" if leaf == "dirty.csv" else "clean",
+                    "ground_truth": "clean" if leaf == "clean.csv" else "dirty",
                     "frozen": True,
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "bytes": len(data),
