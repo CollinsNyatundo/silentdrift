@@ -43,6 +43,55 @@ claims:
       - docs/adr/ADR-002-three-tier-evidential-adjudication.md
     status: verified
 
+  - id: heldout-false-refusal-rate
+    file: README.md
+    quote: "**0.83% adjudicated false refusals (95% CI 0.33% to 1.70%)**"
+    evidence:
+      - tests/test_vv_rung2_report.py::test_report_recomputes_from_raw_shards
+      - tests/test_vv_rung2_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout/report.json
+      - docs/validation/rung2-protocol.md
+    status: verified
+    note: Recomputed from the committed Colab result shards on every test run; the manifest was committed before the run (git history).
+
+  - id: heldout-fp-causes
+    file: README.md
+    quote: "**5 of the 7 come from `ddmmyy_key_wipe`**"
+    evidence:
+      - tests/test_vv_rung2_report.py::test_report_recomputes_from_raw_shards
+      - tests/test_vv_rung2_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout/report.json
+      - benchmarks/heldout/false_positive_explanations.jsonl
+    status: verified
+    note: Causes are analysis of raw-file evidence gathered on Colab without SilentDrift code; the FWS_ServCat record is partial (see its "partial" field).
+
+  - id: heldout-real-defects
+    file: README.md
+    quote: "**9 more refusals were real defects:**"
+    evidence:
+      - tests/test_vv_rung2_report.py::test_report_recomputes_from_raw_shards
+      - tests/test_vv_rung2_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout/report.json
+    status: verified
+
+  - id: heldout-read-errors
+    file: README.md
+    quote: "**25 of 844 files (2.96%) could not be read with default settings:**"
+    evidence:
+      - tests/test_vv_rung2_report.py::test_report_recomputes_from_raw_shards
+      - tests/test_vv_rung2_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout/report.json
+    status: verified
+
+  - id: heldout-ground-truth
+    file: README.md
+    quote: "it flagged 0 of 12 dirty files and 0 of 7 clean ones"
+    evidence:
+      - tests/test_vv_rung2_report.py::test_report_recomputes_from_raw_shards
+      - tests/test_vv_rung2_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout/report.json
+    status: verified
+
   - id: public7-results
     file: README.md
     quote: "all 7 datasets returned `TIER_1_DETERMINISTIC` in both runs (unverified"

@@ -19,6 +19,11 @@ All notable changes to SilentDrift are documented in this file.
 - **Changed (README):**
   - The leaderboard's SilentDrift column now shows measured results: pathology 3 is `TIER_3_HARD_REFUSAL` (it was listed as `TIER_2_PROBABILISTIC`), every row's refusal is explained, and row 5 is noted as the same file as the control.
   - The desktop and Colab throughput figures and the 7-dataset public result are labelled unverified, because no saved output backs them. The test-count badge is replaced by the CI status badge.
+- **Validated (held-out, pre-registered):**
+  - 844 real published files from data.gov, UCI and OpenML that SilentDrift had never been run or tuned on, evaluated with default settings on Colab CPU VMs. 7 were refused with no confirmable defect: 0.83% (95% CI 0.33% to 1.70%). The target of zero is missed; every false refusal is explained in `docs/validation/rung2-report.md`. 9 further refusals were real blank-row defects.
+  - Protocol, candidate list and SHA-256 manifest were committed before the run (`docs/validation/rung2-protocol.md`, `benchmarks/heldout/`). `tests/test_vv_rung2_report.py` recomputes the report from the raw result shards.
+  - Raha and REIN clean/dirty benchmarks: 0 of 12 dirty and 0 of 7 clean files flagged, published as measured.
+  - No detector was changed after the run. `ddmmyy_key_wipe` key-column guessing (5 of the 7) is left for a later release, to be measured on a fresh held-out set.
 
 ## [2.6.1] - 2026-12-20
 ### GitHub Action Manifest Fix
