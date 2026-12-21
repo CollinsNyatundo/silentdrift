@@ -16,6 +16,8 @@ import hashlib
 import importlib.util
 import json
 import sys
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
@@ -42,13 +44,24 @@ PORTALS = {
 }
 TARGET_PER_PORTAL = 700
 PER_ORG_CAP = 8
-PAGE = 1000
+PAGE = 500
 UA = {"User-Agent": "silentdrift-heldout-builder/1.0"}
 
 
-def _get_json(url: str) -> Any:
-    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+def _get_json(url: str, attempts: int = 6) -> Any:
+    """GET JSON, retrying transient failures (HTTP 429/5xx, timeouts) with backoff."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == attempts - 1:
+                raise
+        time.sleep(min(60, 5 * 2**attempt))
+    raise RuntimeError("unreachable")
 
 
 def _order_key(source: str, ident: str) -> str:
@@ -106,6 +119,7 @@ def collect(source: str, base: str, seen_urls: set[str]) -> tuple[list[dict[str,
             reason = reason or _screen(f"{title} {_text(p.get('notes_translated') or p.get('notes'))[:2000]}")
             (dropped if reason else kept).append({**entry, "excluded_reason": reason} if reason else entry)
         start += len(page)
+        print(f"  {source}: {start}/{res.get('count')}", flush=True)
         if not page or start >= int(res.get("count", 0)):
             break
     return kept, dropped
