@@ -45,6 +45,8 @@ jobs:
             python-version: "3.13"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # tests/test_claim_register.py checks evidence at past commits
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
@@ -67,7 +69,7 @@ jobs:
       - name: Run full pytest suite with branch coverage gate
         run: |
           python -m coverage run --branch --source=src/silentdrift -m pytest -v
-          python -m coverage report -m --include="src/silentdrift/firewall.py,src/silentdrift/api/app.py,src/silentdrift/_records.py,src/silentdrift/licensing.py,src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py,src/silentdrift/lakehouse/_streaming.py,src/silentdrift/lakehouse/iceberg_gate.py,src/silentdrift/lakehouse/delta_gate.py,src/silentdrift/lakehouse/_deletion_vectors.py,src/silentdrift/registry.py" --fail-under=85
+          python -m coverage report -m --include="src/silentdrift/firewall.py,src/silentdrift/api/app.py,src/silentdrift/_records.py,src/silentdrift/licensing.py,src/silentdrift/attestation.py,src/silentdrift/baseline.py,src/silentdrift/drift.py,src/silentdrift/storage.py,src/silentdrift/lakehouse/_streaming.py,src/silentdrift/lakehouse/iceberg_gate.py,src/silentdrift/lakehouse/delta_gate.py,src/silentdrift/lakehouse/_deletion_vectors.py,src/silentdrift/registry.py,src/silentdrift/csv_io.py" --fail-under=85
       - name: Verify CLI entrypoint
         run: silentdrift --version
       - name: Build pure-Python wheel and sdist (Ubuntu 3.11)
