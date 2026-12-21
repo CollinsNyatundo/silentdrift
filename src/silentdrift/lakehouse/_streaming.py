@@ -30,16 +30,21 @@ from silentdrift.firewall import (
     DetectorFinding,
     FirewallPolicy,
     FirewallReceipt,
+    KeyEvidence,
     _chisquare_df6_pvalue,
     _compute_receipt_hash,
     _detect_header_row_looks_like_data,
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
+    _id_col_declared,
     build_float32_finding,
+    build_key_wipe_finding,
     collect_float32_stats,
     extract_geo_components,
     is_monthly_day1_cadence,
     is_nested_or_binary_dtype,
+    is_period_boundary_cadence,
+    period_boundary_by_year,
     resolve_columns,
 )
 from silentdrift.lakehouse._uris import (
@@ -843,8 +848,7 @@ def audit_files_streaming(
     csv_header_inferred = has_header and any(
         not str(p).lower().split("?")[0].endswith(".parquet") for p in resolved_paths
     )
-    pk_null_or_empty = 0
-    pk_date_like = 0
+    key_evidence = KeyEvidence()
     f32_n_valid = 0
     f32_micro_noisy = 0
     f32_macro_obs = 0
@@ -855,6 +859,7 @@ def audit_files_streaming(
 
     # Full-stream bounded Year/Day swap accumulators (<= 256 years x 32 days = 64 KB)
     year_day_counts: dict[int, np.ndarray] = {}
+    year_boundary_counts: dict[int, list[int]] = {}
     global_day_counts = np.zeros(32, dtype=np.int64)
     valid_ts_total = 0
     localized_year_day_finding: DetectorFinding | None = None
@@ -977,14 +982,10 @@ def audit_files_streaming(
             f_inline = _detect_inline_headers_and_null_bursts(batch_df, csv_header_inferred=csv_header_inferred)
             inline_affected += f_inline.affected_rows
 
-            if resolved_cols.id_col and resolved_cols.id_col in batch_df.columns:
-                id_s = batch_df[resolved_cols.id_col]
-                if is_nested_or_binary_dtype(id_s.dtype) or id_s.dtype.is_numeric():
-                    pk_null_or_empty += int(id_s.is_null().sum())
-                else:
-                    s_id = id_s.cast(pl.String)
-                    pk_null_or_empty += int((s_id.is_null() | (s_id.str.strip_chars() == "")).sum())
-                    pk_date_like += int(s_id.drop_nulls().str.contains(r"^\d{4}-\d{2}-\d{2}$").sum())
+            key_evidence.add_batch(
+                batch_df,
+                resolved_cols.id_col if resolved_cols.id_col and resolved_cols.id_col in batch_df.columns else None,
+            )
 
             f32_stats = collect_float32_stats(batch_df, resolved_cols.price_col)
             f32_n_valid += f32_stats.n_valid
@@ -1009,6 +1010,9 @@ def audit_files_streaming(
                             dow = parsed_dt.dt.weekday().to_numpy()
                             weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
                             valid_ts_total += len(parsed_dt)
+                            yb_df = period_boundary_by_year(
+                                parsed_dt.dt.year(), parsed_dt.dt.month(), parsed_dt.dt.day()
+                            )
                             yd_counts_df = (
                                 pl.DataFrame(
                                     {
@@ -1031,6 +1035,9 @@ def audit_files_streaming(
                         iso_s = s_dt.filter(s_dt.str.contains(r"^\d{4}-\d{2}-\d{2}"))
                         if len(iso_s) > 0:
                             valid_ts_total += len(iso_s)
+                            yb_df = period_boundary_by_year(
+                                iso_s.str.slice(0, 4), iso_s.str.slice(5, 2), iso_s.str.slice(8, 2)
+                            )
                             yd_counts_df = (
                                 pl.DataFrame(
                                     {
@@ -1046,6 +1053,10 @@ def audit_files_streaming(
                             yd_counts_df = None
 
                     if yd_counts_df is not None:
+                        for yb_y, yb_b, yb_me in yb_df.iter_rows():
+                            acc = year_boundary_counts.setdefault(int(yb_y), [0, 0])
+                            acc[0] += int(yb_b)
+                            acc[1] += int(yb_me)
                         for y_val, d_val, cnt_val in yd_counts_df.iter_rows():
                             y_int = int(y_val)
                             d_int = int(d_val)
@@ -1184,23 +1195,10 @@ def audit_files_streaming(
         affected_rows=inline_affected,
     )
 
-    pk_corrupt_rows = pk_null_or_empty + pk_date_like
-    pk_rate = pk_corrupt_rows / max(total_rows, 1)
-    pk_triggered = (pk_null_or_empty / max(total_rows, 1) >= 0.05) or (pk_date_like > 0)
-    pk_finding = DetectorFinding(
-        detector="ddmmyy_key_wipe",
-        category="STRUCTURAL_HARD",
-        severity="CRITICAL" if pk_triggered else "PASS",
-        triggered=pk_triggered,
-        metric_value=round(pk_rate, 5),
-        threshold=0.05,
-        summary=(
-            f"Primary key column '{resolved_final.id_col}' has {pk_null_or_empty:,d} NULL/empty and "
-            f"{pk_date_like:,d} date-coerced keys ({pk_rate * 100:.2f}%)."
-            if pk_triggered
-            else f"Primary key column '{resolved_final.id_col}' integrity verified ({pk_rate * 100:.2f}% null/corrupt)."
-        ),
-        affected_rows=pk_corrupt_rows,
+    pk_finding = build_key_wipe_finding(
+        key_evidence,
+        resolved_final.id_col,
+        declared=_id_col_declared(column_mapping, resolved_final),
     )
 
     f32_finding = build_float32_finding(
@@ -1275,7 +1273,16 @@ def audit_files_streaming(
             int(global_day_counts[1]),
             valid_ts_total,
         )
-        global_trig = n_years >= 15 and top2_day_share >= 0.90 and not monthly_global
+        global_trig = (
+            n_years >= 15
+            and top2_day_share >= 0.90
+            and not monthly_global
+            and not is_period_boundary_cadence(
+                sum(v[0] for v in year_boundary_counts.values()),
+                sum(v[1] for v in year_boundary_counts.values()),
+                valid_ts_total,
+            )
+        )
 
         collapsed_years = 0
         collapsed_rows = 0
@@ -1296,7 +1303,16 @@ def audit_files_streaming(
             collapsed_day1,
             collapsed_rows,
         )
-        subpop_trig = collapsed_years >= 15 and collapsed_rows >= 50 and not monthly_subpop
+        subpop_trig = (
+            collapsed_years >= 15
+            and collapsed_rows >= 50
+            and not monthly_subpop
+            and not is_period_boundary_cadence(
+                sum(year_boundary_counts.get(y, [0, 0])[0] for y in collapsed_yr_keys),
+                sum(year_boundary_counts.get(y, [0, 0])[1] for y in collapsed_yr_keys),
+                collapsed_rows,
+            )
+        )
 
         yd_trig = global_trig or subpop_trig
         if global_trig:
@@ -1486,7 +1502,12 @@ def audit_files_streaming(
         probabilistic_drift_findings.extend(ml_findings_list)
         findings.extend(ml_findings_list)
 
-    structural_hits = sum(1 for f in core_findings if f.category == "STRUCTURAL_HARD" and f.triggered)
+    structural_hits = sum(
+        1 for f in core_findings if f.category == "STRUCTURAL_HARD" and f.triggered and f.severity == "CRITICAL"
+    )
+    structural_soft_hits = sum(
+        1 for f in core_findings if f.category == "STRUCTURAL_HARD" and f.triggered and f.severity != "CRITICAL"
+    )
     builtin_synthetic_hits = sum(
         1 for f in core_findings if f.category == "STATISTICAL_SYNTHETIC" and f.triggered
     )
@@ -1524,13 +1545,20 @@ def audit_files_streaming(
         or (active_policy.strict_taint and tainted)
     ):
         tier = TIER_3_HARD_REFUSAL
-    elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted or input_config_hits >= 1:
+    elif (
+        builtin_synthetic_hits == 1
+        or precision_hits >= 1
+        or tainted
+        or input_config_hits >= 1
+        or structural_soft_hits >= 1
+    ):
         tier = TIER_2_PROBABILISTIC
     else:
         tier = TIER_1_DETERMINISTIC
 
     penalty = (
         (structural_hits * 0.40)
+        + (structural_soft_hits * 0.10)
         + (builtin_synthetic_hits * 0.30)
         + (precision_hits * 0.15)
         + (len(drift_hits) * 0.10)
