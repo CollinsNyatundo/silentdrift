@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib
 import json
 import logging
@@ -14,7 +15,6 @@ from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any, NamedTuple
 
-import polars as pl
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict
 
 from silentdrift import __version__, licensing
 from silentdrift._records import MAX_RECORD_NESTING_DEPTH, LossyRecordsError, RecordNestingError, records_to_frame
+from silentdrift.csv_io import read_csv_strict
 from silentdrift.firewall import TIER_3_HARD_REFUSAL, SilentDriftFirewall
 from silentdrift.observability import SilentDriftMetrics
 from silentdrift.storage import AuditStore, AuthenticatedCaller
@@ -515,13 +516,7 @@ def create_app(
             ) from exc
 
         try:
-            df = await run_in_threadpool(
-                pl.read_csv,
-                raw,
-                infer_schema=False,
-                ignore_errors=False,
-                null_values=["", "NULL", "null", "NaN"],
-            )
+            df = await run_in_threadpool(read_csv_strict, raw)
         except Exception as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -535,7 +530,9 @@ def create_app(
             )
 
         fw = SilentDriftFirewall(actor_key_prefix=caller.key_prefix)
-        receipt = await run_in_threadpool(fw.evaluate_dataframe, df, dataset_name, raw, False)
+        receipt = await run_in_threadpool(
+            functools.partial(fw.evaluate_dataframe, df, dataset_name, raw, False, csv_header_inferred=True)
+        )
         await run_in_threadpool(store.save_receipt, receipt)
         metrics.record(receipt)
 

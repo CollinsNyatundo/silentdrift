@@ -9,6 +9,7 @@ import math
 import re
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -63,7 +64,7 @@ class ColumnMapping:
 @dataclass(frozen=True)
 class DetectorFinding:
     detector: str
-    category: str  # STRUCTURAL_HARD | STATISTICAL_SYNTHETIC | FINANCIAL_PRECISION
+    category: str  # STRUCTURAL_HARD | STATISTICAL_SYNTHETIC | FINANCIAL_PRECISION | INPUT_CONFIG
     severity: str  # CRITICAL | HIGH | MEDIUM | PASS
     triggered: bool
     metric_value: float
@@ -227,7 +228,64 @@ def resolve_columns(df: pl.DataFrame, mapping: ColumnMapping | None = None) -> C
     )
 
 
-def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
+_NUMERIC_CELL_RE = re.compile(r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_ISO_DATE_CELL_RE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?Z?$")
+
+
+def _header_cell_is_year(cell: str) -> bool:
+    return cell.isdigit() and len(cell) == 4 and 1900 <= int(cell) <= 2100
+
+
+def header_row_looks_like_data(columns: Sequence[str]) -> bool:
+    """True when the column names read like a data record rather than a header.
+
+    At least 2 names, and at least a quarter of them, must be numbers or ISO dates. Headers
+    whose only numeric names are years (pivot tables such as ``country,2019,2020``) are
+    treated as real headers.
+    """
+    cells = [str(c).strip() for c in columns]
+    numeric = [c for c in cells if _NUMERIC_CELL_RE.match(c) or _ISO_DATE_CELL_RE.match(c)]
+    if len(numeric) < 2 or len(numeric) * 4 < len(cells):
+        return False
+    return not all(_header_cell_is_year(c) for c in numeric)
+
+
+def _detect_header_row_looks_like_data(columns: Sequence[str], *, csv_header_inferred: bool = True) -> DetectorFinding:
+    """Flag a headerless CSV whose first record was taken as the column names.
+
+    Only meaningful when the names came from a CSV file's first line. For Parquet, JSON or a
+    DataFrame built in code, the names are a schema, so the finding is recorded but never triggers.
+    """
+    if not csv_header_inferred:
+        return DetectorFinding(
+            detector="header_row_looks_like_data",
+            category="INPUT_CONFIG",
+            severity="PASS",
+            triggered=False,
+            metric_value=0.0,
+            threshold=0.0,
+            summary="Column names come from a schema, not a CSV header line; not checked.",
+            affected_rows=0,
+        )
+    looks = header_row_looks_like_data(columns)
+    return DetectorFinding(
+        detector="header_row_looks_like_data",
+        category="INPUT_CONFIG",
+        severity="WARN" if looks else "PASS",
+        triggered=looks,
+        metric_value=1.0 if looks else 0.0,
+        threshold=0.0,
+        summary=(
+            "Header row looks like a data record (numeric or date column names). "
+            "The file probably has no header: re-run with --no-header (and --column-names)."
+            if looks
+            else "Header row reads as column names."
+        ),
+        affected_rows=1 if looks else 0,
+    )
+
+
+def _detect_inline_headers_and_null_bursts(df: pl.DataFrame, *, csv_header_inferred: bool = False) -> DetectorFinding:
     """Detect repeated CSV header rows (across ANY column) or all-NULL blank rows inside data."""
     n = len(df)
     if n == 0:
@@ -245,8 +303,12 @@ def _detect_inline_headers_and_null_bursts(df: pl.DataFrame) -> DetectorFinding:
     str_cols = [c for c in df.columns if is_scalar_string_dtype(df[c].dtype)]
     str_set = set(str_cols)
 
-    # Check if >=2 scalar string columns on the same row equal their own column names
-    if len(str_cols) >= 2:
+    # Check if >=2 scalar string columns on the same row equal their own column names.
+    # When the "header" is itself a data record (headerless file), rows that repeat its
+    # values are ordinary data, not embedded headers; header_row_looks_like_data reports it.
+    if csv_header_inferred and header_row_looks_like_data(df.columns):
+        inline_hdrs = 0
+    elif len(str_cols) >= 2:
         hdr_exprs = [(pl.col(c).cast(pl.String) == c).cast(pl.Int32) for c in str_cols]
         inline_hdrs = int(df.select((pl.sum_horizontal(hdr_exprs) >= 2).sum()).item())
     elif len(df.columns) == 1 and len(str_cols) == 1:
@@ -811,9 +873,9 @@ def _detect_zip_city_entropy_and_birthday_collisions(
         metric_value=round(cond_entropy, 4),
         threshold=0.10,
         summary=(
-            f"Synthetic geo fingerprint on '{source_label}': H(ZIP|City)={cond_entropy:.4f} bits across {n_cities} cities and {n_streets} distinct streets."
+            f"Synthetic geo fingerprint on '{source_label}': H(ZIP | city, state)={cond_entropy:.4f} bits across {n_cities} city/state pairs and {n_streets} distinct streets."
             if triggered
-            else f"Realistic geo entropy on '{source_label}': H(ZIP|City)={cond_entropy:.3f} bits across {n_cities} cities ({n_streets} streets)."
+            else f"Realistic geo entropy on '{source_label}': H(ZIP | city, state)={cond_entropy:.3f} bits across {n_cities} city/state pairs ({n_streets} streets)."
         ),
     )
 
@@ -839,7 +901,13 @@ class SilentDriftFirewall:
         policy: FirewallPolicy | None = None,
         baseline: BaselineBundle | None = None,
         content_sha256: str | None = None,
+        csv_header_inferred: bool = False,
     ) -> FirewallReceipt:
+        """Audit one in-memory batch.
+
+        Pass ``csv_header_inferred=True`` when the column names were read from a CSV file's first
+        line; only then can ``header_row_looks_like_data`` trigger.
+        """
         t0 = time.perf_counter()
         active_policy = policy or FirewallPolicy()
 
@@ -858,7 +926,8 @@ class SilentDriftFirewall:
         resolved = resolve_columns(df, column_mapping or self.column_mapping)
 
         core_findings = [
-            _detect_inline_headers_and_null_bursts(df),
+            _detect_inline_headers_and_null_bursts(df, csv_header_inferred=csv_header_inferred),
+            _detect_header_row_looks_like_data(df.columns, csv_header_inferred=csv_header_inferred),
             _detect_year_day_swap(df, resolved.date_col),
             _detect_ddmmyy_key_wipe(df, resolved.id_col),
             _detect_float32_quantization(df, resolved.price_col),
@@ -893,6 +962,7 @@ class SilentDriftFirewall:
         precision_hits = sum(
             1 for f in core_findings if f.category == "FINANCIAL_PRECISION" and f.triggered
         )
+        input_config_hits = sum(1 for f in core_findings if f.category == "INPUT_CONFIG" and f.triggered)
         drift_hits = [f for f in probabilistic_drift_findings if f.triggered]
         synthetic_hits = builtin_synthetic_hits + len(drift_hits)
 
@@ -906,7 +976,7 @@ class SilentDriftFirewall:
             or (active_policy.strict_taint and tainted)
         ):
             tier = TIER_3_HARD_REFUSAL
-        elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted:
+        elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted or input_config_hits >= 1:
             tier = TIER_2_PROBABILISTIC
         else:
             tier = TIER_1_DETERMINISTIC
@@ -916,6 +986,7 @@ class SilentDriftFirewall:
             + (builtin_synthetic_hits * 0.30)
             + (precision_hits * 0.15)
             + (len(drift_hits) * 0.10)
+            + (input_config_hits * 0.10)
         )
         authenticity_score = round(max(0.0, 1.0 - penalty), 4)
 
@@ -977,14 +1048,17 @@ class SilentDriftFirewall:
         column_mapping: ColumnMapping | None = None,
         policy: FirewallPolicy | None = None,
         baseline: BaselineBundle | None = None,
+        has_header: bool = True,
+        column_names: Sequence[str] | None = None,
     ) -> FirewallReceipt:
-        """Read CSV strictly as strings (infer_schema=False) so zero silent coercion hides defects."""
-        df = pl.read_csv(
-            raw_bytes,
-            infer_schema=False,
-            ignore_errors=False,
-            null_values=["", "NULL", "null", "NaN"],
-        )
+        """Read CSV strictly as strings (infer_schema=False) so zero silent coercion hides defects.
+
+        Blank lines after the last record are dropped; blank rows between records are kept and
+        refused. Pass ``has_header=False`` (optionally with ``column_names``) for headerless files.
+        """
+        from silentdrift.csv_io import read_csv_strict
+
+        df = read_csv_strict(raw_bytes, has_header=has_header, column_names=column_names)
         return self.evaluate_dataframe(
             df=df,
             dataset_name=dataset_name,
@@ -993,4 +1067,5 @@ class SilentDriftFirewall:
             column_mapping=column_mapping,
             policy=policy,
             baseline=baseline,
+            csv_header_inferred=has_header,
         )

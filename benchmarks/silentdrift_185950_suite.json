@@ -1,0 +1,147 @@
+{
+  "description": "SilentDrift verdicts on the 185,950-row Sale_2019 extract and its 5 single-pathology mutations. Supports the SilentDrift column of the README leaderboard.",
+  "generated_at_utc": "2026-12-21T06:46:13+00:00",
+  "source": {
+    "golden_parquet": "data/golden_sales_2019.parquet, written by scripts/run_rung1.py from Sale_2019.bak (not in the repository)",
+    "golden_parquet_sha256": "e7c0ca6f34abd8d71826437db17a55ae3f00f7c179d7ce166b746ca5b5d75482",
+    "golden_rows": 185950,
+    "generator": "silentdrift.mutator.generate_chaos_suite(golden_df, out_dir, sample_rows=185950, seed=42)"
+  },
+  "silentdrift_version": "2.7.0",
+  "polars": "2.2.0",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "results": {
+    "clean_golden": {
+      "file_sha256": "4cf5bcda3f7c4855327bae9fb32f00715e34fa836f6bdc60e3ddc37b479bb6af",
+      "rows_read": 185950,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "pathology_detector": null,
+      "pathology_detector_fired": null
+    },
+    "p1_year_day_swap": {
+      "file_sha256": "12c6dffdb275d766dcd719e799304465515faff309ad90dc8ea56ebb80d22635",
+      "rows_read": 185950,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity",
+          "year_day_swap"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity",
+          "year_day_swap"
+        ]
+      },
+      "pathology_detector": "year_day_swap",
+      "pathology_detector_fired": true
+    },
+    "p2_ddmmyy_key_wipe": {
+      "file_sha256": "91e9192da18c73bb648b52ce9e353ac73a9335bcf36dbb944e611e6787838a39",
+      "rows_read": 185950,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "ddmmyy_key_wipe",
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "ddmmyy_key_wipe",
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "pathology_detector": "ddmmyy_key_wipe",
+      "pathology_detector_fired": true
+    },
+    "p3_float32_quantization": {
+      "file_sha256": "cad86daea084c67557b4b2e3726788aa4bf6b374478a19a9bb8cb5a968af5617",
+      "rows_read": 185950,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "float32_quantization",
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "float32_quantization",
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "pathology_detector": "float32_quantization",
+      "pathology_detector_fired": true
+    },
+    "p4_inline_headers_nulls": {
+      "file_sha256": "47786f4985486ac424107d0a0a0410ad8e98f4e59df000337024a12f9b984bbe",
+      "rows_read": 186841,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "inline_headers_and_nulls",
+          "weekday_uniformity"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "inline_headers_and_nulls",
+          "weekday_uniformity"
+        ]
+      },
+      "pathology_detector": "inline_headers_and_nulls",
+      "pathology_detector_fired": true
+    },
+    "p5_synthetic_fingerprints": {
+      "file_sha256": "4cf5bcda3f7c4855327bae9fb32f00715e34fa836f6bdc60e3ddc37b479bb6af",
+      "rows_read": 185950,
+      "eager": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "streaming": {
+        "tier": "TIER_3_HARD_REFUSAL",
+        "triggered": [
+          "geo_entropy_birthday_paradox",
+          "weekday_uniformity"
+        ]
+      },
+      "pathology_detector": null,
+      "pathology_detector_fired": null
+    }
+  },
+  "notes": [
+    "p5_synthetic_fingerprints is byte-identical to clean_golden (same SHA-256): the mutator writes the golden rows unchanged because the source data already has the synthetic fingerprints. It is not a separate corruption.",
+    "Every file, including clean_golden, is refused because geo_entropy_birthday_paradox and weekday_uniformity fire on the generated source data. The refusal alone therefore does not show that a pathology was detected; pathology_detector_fired does."
+  ]
+}

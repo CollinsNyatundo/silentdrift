@@ -1,0 +1,289 @@
+# SilentDrift claim register.
+#
+# One entry per factual claim in README.md and COMMERCIAL-LICENSE.md. tests/test_claim_register.py
+# checks that every quote still appears word for word in its file, that every evidence item exists,
+# and that claims which are not verified are labelled in the file itself.
+#
+# Evidence items:
+#   tests/...::test_name          a pytest node id that must be collected
+#   path/to/file                  a file that must exist in the repository
+#   <commit>:path/to/file         a file that must exist at that commit (git cat-file -e)
+#
+# Status:
+#   verified      a test or a saved artifact in this repository backs the claim as written
+#   partial       evidence backs part of the claim; the note says which part is not covered
+#   unverified    no evidence in this repository; the file must say "unverified" next to the claim
+#   contradicted  evidence disagrees with the claim; the file must say "unverified" or correct it
+#   commitment    a business or contract promise, not something code can test
+
+claims:
+  - id: engines-silently-accept
+    file: README.md
+    quote: "they **silently accept** 31× year-day partition explosions"
+    evidence:
+      - "9cc5fa1:benchmarks/latest_scorecard.json"
+      - tests/test_rung1_chaos.py::test_mutator_and_cross_engine_chaos_benchmark
+    status: verified
+    note: DuckDB, Polars and Pandas results on the 185,950-row extract are in the v0.1.0 scorecard.
+
+  - id: dsse-attestation
+    file: README.md
+    quote: "binding every batch decision to an offline-verifiable **DSSE v1.0 Ed25519 attestation**"
+    evidence:
+      - tests/test_v05_attestation_and_drift.py::test_dsse_ed25519_sign_verify_tamper_and_legacy_v04
+      - tests/test_v10_adversarial_and_pbt.py::test_dsse_full_7_state_adversarial_matrix
+    status: partial
+    note: Signing and offline verification are tested. A decision is attested only when a signing key is supplied, not every decision by default.
+
+  - id: three-tier-contract
+    file: README.md
+    quote: "under a **3-Tier Evidential Adjudication Contract**"
+    evidence:
+      - tests/test_v10_contract_freeze.py::test_v10_cli_exit_codes_and_policy_hash_frozen
+      - docs/adr/ADR-002-three-tier-evidential-adjudication.md
+    status: verified
+
+  - id: public7-results
+    file: README.md
+    quote: "all 7 datasets returned `TIER_1_DETERMINISTIC` in both runs (unverified"
+    evidence:
+      - scripts/run_public_roc.py
+    status: unverified
+    note: Reported in an external chat log only. In-sample, first 5,000 rows, values cast to text; caveats are in the README.
+
+  - id: public7-upper-bound
+    file: README.md
+    quote: "could still be as high as about 41% (two-sided 95% Clopper-Pearson upper bound)"
+    evidence:
+      - tests/test_claim_register.py::test_clopper_pearson_figures_in_readme
+    status: verified
+    note: 1 - 0.025**(1/7) = 0.410.
+
+  - id: public4-pass
+    file: README.md
+    quote: "v2.7.0 passes all 4; v2.6.1 refused 1 of 4."
+    evidence:
+      - tests/test_vv_metamorphic.py::test_public_files_as_published_pass
+      - benchmarks/public4_v2.6.1_recheck.json
+    status: verified
+    note: The network tests run only with SILENTDRIFT_NETWORK_TESTS=1; files are pinned by SHA-256.
+
+  - id: trailing-blank-fixed
+    file: README.md
+    quote: "Blank lines after the last record are now ignored; blank rows between records are still refused."
+    evidence:
+      - tests/test_vv_regressions.py::test_trailing_blank_lines_do_not_refuse
+      - tests/test_vv_regressions.py::test_trailing_blank_lines_csv_bytes_path
+      - tests/test_vv_regressions.py::test_interior_blank_rows_still_refused
+      - tests/test_vv_metamorphic.py::test_interior_blank_burst_refused_under_every_transform
+    status: verified
+
+  - id: metamorphic-invariance
+    file: README.md
+    quote: "leave each verdict unchanged, on both the in-memory and the streaming read paths"
+    evidence:
+      - tests/test_vv_metamorphic.py::test_transform_preserves_verdict
+      - tests/test_vv_metamorphic.py::test_header_drop_with_names_preserves_verdict
+      - tests/test_vv_metamorphic.py::test_public_files_metamorphic
+    status: verified
+
+  - id: headerless-fixed
+    file: README.md
+    quote: "`--no-header` with `--column-names` reads the file correctly (`TIER_1_DETERMINISTIC`)"
+    evidence:
+      - tests/test_vv_regressions.py::test_headerless_csv_is_not_read_as_embedded_headers
+      - tests/test_vv_regressions.py::test_no_header_option_matches_headed_file
+      - tests/test_vv_regressions.py::test_cli_no_header_flags
+      - tests/test_vv_metamorphic.py::test_public_adult_headerless
+    status: verified
+
+  - id: diamonds-out-of-scope
+    file: README.md
+    quote: "`diamonds.csv` contains 23 rows with impossible dimensions"
+    evidence:
+      - benchmarks/public4_v2.6.1_recheck.json
+    status: verified
+
+  - id: column-resolution
+    file: README.md
+    quote: "resolves common fintech and retail column names from a built-in alias list"
+    evidence:
+      - tests/test_firewall_roc.py::test_fintech_cc_fraud_schema_amt_trans_num_and_normalized_geo
+      - tests/test_firewall_roc.py::test_iso8601_t_timestamp_weekday_uniformity_detected
+      - tests/test_firewall_roc.py::test_multicomma_apt_address_geo_entropy_detected
+      - tests/test_firewall_roc.py::test_custom_employer_schema_auto_detected
+    status: verified
+
+  - id: throughput-figures
+    file: README.md
+    quote: "**0.92s per 1M rows** on desktop CPU"
+    evidence:
+      - tests/test_firewall_roc.py::test_streaming_throughput_under_2s_per_1m_rows_extrapolated
+    status: unverified
+    note: The test checks the 2.0 s per 1M rows target by extrapolation on generated rows. No saved measurement backs 0.92 s or 1.83 s.
+
+  - id: security-traceability
+    file: README.md
+    quote: "100% 1-to-1 test traceability against applicable classes"
+    evidence:
+      - docs/07-SECURITY-FRAMEWORK.md
+      - tests/test_claim_register.py::test_every_test_cited_in_docs_is_collected
+    status: partial
+    note: Every test the framework cites exists and is collected. Which handbook classes count as applicable is the project's own choice.
+
+  - id: bak-revenue
+    file: README.md
+    quote: "exact Decimal revenue `$34,492,035.97` vs. raw float32 `$34,492,035.80`"
+    evidence:
+      - benchmarks/bak_forensic_report.json
+    status: verified
+
+  - id: leaderboard-engines
+    file: README.md
+    quote: "| **1. Year/Day Swap** (`MM/DD/YY` → 31 yearly partitions) | `SILENT CORRUPTION` (31 yrs)"
+    evidence:
+      - "9cc5fa1:benchmarks/latest_scorecard.json"
+    status: verified
+
+  - id: leaderboard-silentdrift
+    file: README.md
+    quote: "| **Silent Failure Rate** (rows 1–5) | **100% (5/5)** | **80% (4/5)** | **100% (5/5)** | **0% (0/5)** |"
+    evidence:
+      - benchmarks/silentdrift_185950_suite.json
+      - "9cc5fa1:benchmarks/latest_scorecard.json"
+    status: verified
+    note: The pathology's own detector fires in rows 1-4; row 5 is the same file as the control. Row 3 was listed as TIER_2 before 2.7.0 and is now the measured TIER_3.
+
+  - id: scale-certification
+    file: README.md
+    quote: "| **NYC TLC FHVHV 5-Month Stream (`2024-01..05`)** | 100,741,442"
+    evidence:
+      - benchmarks/scale_20m_100m_report.json
+    status: partial
+    note: Every row of the scale table is in the saved report. It was measured on v1.1.2-v1.1.3 and has not been rerun on 2.7.0; its 0 FP results are not an independent accuracy measure, as the README says.
+
+  - id: auto-stream-threshold
+    file: README.md
+    quote: "auto-streams files >= 64 MB"
+    evidence:
+      - src/silentdrift/cli.py
+      - tests/test_claim_register.py::test_auto_stream_threshold_is_64_mib
+    status: verified
+
+  - id: five-engine-benchmark
+    file: README.md
+    quote: "Run the live 5-engine Chaos Benchmark (DuckDB, Polars, Pandas, DataFusion, SQLite)"
+    evidence:
+      - tests/test_v06_lakehouse_gates.py::test_isolated_5_engine_chaos_benchmark_and_leaderboard_aggregator
+      - tests/test_rung1_chaos.py::test_cli_benchmark_zero_config_out_of_box
+    status: verified
+
+  - id: registry-8-signatures
+    file: README.md
+    quote: "Inspect or export the 8-signature Community Pathology Registry"
+    evidence:
+      - registry/pathologies.json
+      - tests/test_claim_register.py::test_registry_has_8_signatures
+    status: verified
+
+  - id: lakehouse-gates
+    file: README.md
+    quote: "Lakehouse incremental diff gates (Iceberg MoR, Delta DVs, Lance fragments, Hudi CoW/MoR)"
+    evidence:
+      - tests/test_v11_hardening.py::test_iceberg_mor_position_deletes_and_equality_metadata
+      - tests/test_v11_hardening.py::test_delta_deletion_vectors_inline_and_on_disk_bin
+      - tests/test_v240_hudi_lance_gates.py::test_hudi_incremental_gate_audits_only_commit_delta
+      - tests/test_v240_hudi_lance_gates.py::test_lance_incremental_fragment_gate_never_rescans_v1
+    status: verified
+
+  - id: action-29-inputs
+    file: README.md
+    quote: "for all 29 inputs"
+    evidence:
+      - action.yml
+      - tests/test_claim_register.py::test_action_has_29_inputs
+    status: verified
+
+  - id: core-deps
+    file: README.md
+    quote: "requires only `polars` and `numpy`"
+    evidence:
+      - pyproject.toml
+      - tests/test_claim_register.py::test_core_dependencies_are_polars_and_numpy
+    status: verified
+
+  - id: license-key-sent
+    file: README.md
+    quote: "Verifying sends the key and SilentDrift's Polar organization ID to `api.polar.sh`, and nothing about your data"
+    evidence:
+      - tests/test_v260_license_verification.py::test_request_is_pinned_to_org_and_sends_no_usage_increment
+      - tests/test_v260_license_verification.py::test_stdlib_transport_against_a_local_server
+    status: verified
+
+  - id: license-require-commercial
+    file: COMMERCIAL-LICENSE.md
+    quote: "Add `--require-commercial` to stop with exit code `4` before auditing when no commercial license verifies."
+    evidence:
+      - tests/test_v260_license_verification.py::test_cli_require_commercial_fails_fast_without_license
+      - tests/test_v260_license_verification.py::test_cli_require_commercial_passes_with_team_key
+    status: verified
+
+  - id: license-mode-stamped
+    file: COMMERCIAL-LICENSE.md
+    quote: "The license mode is stamped into the printed JSON"
+    evidence:
+      - tests/test_v260_license_verification.py::test_cli_ci_gate_stamps_every_output
+      - tests/test_v260_license_verification.py::test_api_sidecar_reports_license_mode
+      - tests/test_v260_license_verification.py::test_signed_statement_carries_license_evidence
+    status: verified
+
+  - id: license-no-key-no-network
+    file: COMMERCIAL-LICENSE.md
+    quote: "Runs with no key make no network call."
+    evidence:
+      - tests/test_v260_license_verification.py::test_no_key_is_noncommercial_without_network
+    status: verified
+
+  - id: license-cache
+    file: COMMERCIAL-LICENSE.md
+    quote: "a verification is cached for 24 hours"
+    evidence:
+      - tests/test_v260_license_verification.py::test_fresh_cache_skips_the_network
+      - tests/test_v260_license_verification.py::test_cache_never_holds_the_key_or_customer_data
+    status: verified
+
+  - id: license-offline-grace
+    file: COMMERCIAL-LICENSE.md
+    quote: "relies on a verification from the last 7 days"
+    evidence:
+      - tests/test_v260_license_verification.py::test_offline_mode_uses_cache_and_never_calls_network
+      - tests/test_v260_license_verification.py::test_offline_grace_is_capped
+    status: verified
+
+  - id: license-receipt-independent
+    file: COMMERCIAL-LICENSE.md
+    quote: "The license check is a compliance record, not copy protection."
+    evidence:
+      - tests/test_v260_license_verification.py::test_cli_receipt_hash_is_independent_of_license
+    status: verified
+
+  - id: pricing
+    file: COMMERCIAL-LICENSE.md
+    quote: "| **Commercial Team (Monthly)** | **$149 / month** |"
+    evidence: []
+    status: commitment
+    note: Price set by the copyright holder and charged through Polar.
+
+  - id: enterprise-sla
+    file: COMMERCIAL-LICENSE.md
+    quote: "next-business-day SLA"
+    evidence: []
+    status: commitment
+    note: A support promise to Enterprise customers; not testable in code.
+
+  - id: polar-mor
+    file: COMMERCIAL-LICENSE.md
+    quote: "powered by Polar.sh Merchant of Record, global VAT/sales tax handled automatically"
+    evidence: []
+    status: commitment
+    note: Describes the third-party payment provider's service.

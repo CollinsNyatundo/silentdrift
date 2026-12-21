@@ -2,6 +2,24 @@
 
 All notable changes to SilentDrift are documented in this file.
 
+## [2.7.0] - 2026-12-21
+### Fewer False Refusals, Headerless CSVs & Evidence-Backed Claims
+- **Fixed:**
+  - A CSV that ends with blank lines after its last record is no longer refused. v2.6.1 counted the blank line as an all-`NULL` row, so `inline_headers_and_nulls` returned `TIER_3_HARD_REFUSAL` for UCI's `adult.data` as published. Whitespace-only lines at the very end of the input are now dropped on every read path (CLI, `evaluate_csv_bytes`, the API upload and the streaming reader). Blank rows between records are still counted and refused, and the streaming reader holds back blank lines at a chunk edge until it knows whether more records follow.
+  - A CSV with no header row is no longer reported as thousands of embedded header rows. v2.6.1 read the first record as the header and then matched most rows against it (32,542 of 32,561 for `adult.data`).
+  - The `geo_entropy_birthday_paradox` summary now says `H(ZIP | city, state)` and "city/state pairs", matching how the detector groups rows.
+- **Added:**
+  - `--no-header` and `--column-names a,b,c` on `validate` and `ci-gate`, and `has_header` / `column_names` on `audit_files_streaming` and `SilentDriftFirewall.evaluate_csv_bytes`. Passing `--column-names` without `--no-header` is an error.
+  - A new finding, `header_row_looks_like_data` (category `INPUT_CONFIG`, `TIER_2_PROBABILISTIC`): raised when the header row is made of numbers or ISO dates, as when a headerless file is read with its first record as the header. Year-only pivot headers such as `country,2019,2020` are not flagged. It only checks names read from a CSV file's first line: `evaluate_dataframe` takes `csv_header_inferred` (default `False`), so Parquet files, JSON requests and DataFrames built in code are never flagged for their schema. Receipts now carry this extra finding entry (untriggered on normal files), so receipt hashes for the same data differ from 2.6.1.
+  - With `--no-header`, a first record that contains a quoted line break is read whole before the column count is taken, on both the UTF-8 and the UTF-16 streaming readers.
+  - `silentdrift.csv_io`, one strict CSV reader shared by the CLI, the firewall and the API.
+  - A metamorphic test suite (`tests/test_vv_metamorphic.py`): extra blank lines at the end, CRLF/LF line endings, five row shuffles, and a dropped header with the names passed back in must not change the tier or the triggered detectors, on both the in-memory and the streaming paths. With `SILENTDRIFT_NETWORK_TESTS=1` it also runs on four public files pinned by SHA-256.
+  - A claim register (`docs/claims/register.yaml`, checked by `tests/test_claim_register.py`) that maps every factual claim in `README.md` and `COMMERCIAL-LICENSE.md` to a test or saved artifact, and requires claims without evidence to be labelled as unverified where they appear. `scripts/claim_report.py` prints it as a table.
+  - `benchmarks/silentdrift_185950_suite.json` (SilentDrift verdicts on the 185,950-row extract and its 5 pathologies) and `benchmarks/public4_v2.6.1_recheck.json` (v2.6.1 verdicts on the four public files).
+- **Changed (README):**
+  - The leaderboard's SilentDrift column now shows measured results: pathology 3 is `TIER_3_HARD_REFUSAL` (it was listed as `TIER_2_PROBABILISTIC`), every row's refusal is explained, and row 5 is noted as the same file as the control.
+  - The desktop and Colab throughput figures and the 7-dataset public result are labelled unverified, because no saved output backs them. The test-count badge is replaced by the CI status badge.
+
 ## [2.6.1] - 2026-12-20
 ### GitHub Action Manifest Fix
 - **Fixed:**

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import datetime
 import importlib
 import io
@@ -20,6 +21,7 @@ import polars as pl
 
 from silentdrift.attestation import DSSEAttestation, compute_file_manifest
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
+from silentdrift.csv_io import NULL_VALUES, strip_trailing_blank_lines, synthetic_header, validate_column_names
 from silentdrift.firewall import (
     TIER_1_DETERMINISTIC,
     TIER_2_PROBABILISTIC,
@@ -30,6 +32,7 @@ from silentdrift.firewall import (
     FirewallReceipt,
     _chisquare_df6_pvalue,
     _compute_receipt_hash,
+    _detect_header_row_looks_like_data,
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
     build_float32_finding,
@@ -151,6 +154,36 @@ def _iter_lazy_batches(
             yield chunk
 
 
+def _synthetic_header_line(
+    first_record: str,
+    *,
+    delimiter: str,
+    column_names: Sequence[str] | None,
+) -> str:
+    """Header line for a headerless CSV, sized from its first record."""
+    width = pl.read_csv(
+        first_record.encode("utf-8"),
+        separator=delimiter,
+        has_header=False,
+        infer_schema=False,
+        null_values=NULL_VALUES,
+    ).width
+    names = synthetic_header(width, column_names)
+    buf = io.StringIO()
+    csv.writer(buf, delimiter=delimiter, lineterminator="\n").writerow(names)
+    return buf.getvalue()
+
+
+def _hold_back_trailing_blank_lines(slice_bytes: bytes) -> tuple[bytes, bytes]:
+    """Split off blank lines at the end of a mid-stream slice; they go back into the buffer.
+
+    They are blank rows inside the data if more records follow, or trailing blank lines at
+    end of file if none do. Only the end-of-file pass can tell, so it decides.
+    """
+    kept = strip_trailing_blank_lines(slice_bytes)
+    return kept, slice_bytes[len(kept) :]
+
+
 def _parse_csv_bytes_to_df(
     header_bytes: bytes,
     body_bytes: bytes,
@@ -190,29 +223,53 @@ def _iter_csv_utf16_chunks(
     comment_prefix: str | None,
     cell_limit: int | None = None,
     explicit_max_cell: bool = False,
+    has_header: bool = True,
+    column_names: Sequence[str] | None = None,
 ) -> Iterator[pl.DataFrame]:
     """Stream UTF-16 / UTF-32 text CSVs safely with quote-parity record splitting."""
     eff_cell_limit = cell_limit if cell_limit is not None else min(budget_bytes * 2, 64 * 1024 * 1024)
     text_fh = io.TextIOWrapper(fh, encoding=encoding, newline=None)
     header_line: str | None = None
+    first_data_line: str | None = None
     for idx, line in enumerate(text_fh):
         cleaned = line.lstrip("\ufeff") if idx == 0 else line
         if not cleaned.strip():
             continue
         if comment_prefix and cleaned.lstrip().startswith(comment_prefix):
             continue
-        header_line = cleaned.rstrip("\r\n") + "\n"
+        if has_header:
+            header_line = cleaned.rstrip("\r\n") + "\n"
+        else:
+            # A quoted field may span lines: take the whole first record before sizing the header.
+            record = cleaned
+            while record.count('"') % 2 != 0:
+                nxt = next(text_fh, None)
+                if nxt is None:
+                    raise ValueError("Malformed CSV: unclosed quote in first CSV record.")
+                record += nxt
+                if len(record) * 2 > budget_bytes * 2:
+                    raise MemoryBudgetExceededError(
+                        f"First CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                    )
+            first_data_line = record
+            header_line = _synthetic_header_line(
+                record.rstrip("\r\n"), delimiter=delimiter, column_names=column_names
+            )
         break
 
     if header_line is None:
         return
-    if header_line.count('"') % 2 != 0:
+    if has_header and header_line.count('"') % 2 != 0:
         raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
 
     header_bytes = header_line.encode("utf-8")
     buf_lines: list[str] = []
     buf_bytes = 0
     quote_parity = 0
+    if first_data_line is not None:
+        quote_parity = first_data_line.count('"') % 2
+        buf_lines.append(first_data_line)
+        buf_bytes += len(first_data_line) * 2
 
     for line in text_fh:
         if quote_parity == 0 and not buf_lines:
@@ -224,18 +281,22 @@ def _iter_csv_utf16_chunks(
         buf_lines.append(line)
         buf_bytes += len(line) * 2
         if quote_parity == 0 and buf_bytes >= chunk_target:
-            body_bytes = "".join(buf_lines).encode("utf-8")
-            df = _parse_csv_bytes_to_df(
-                header_bytes,
-                body_bytes,
-                delimiter=delimiter,
-                encoding="utf8",
-                comment_prefix=comment_prefix,
-            )
-            if len(df) > 0:
-                yield df
-            buf_lines.clear()
-            buf_bytes = 0
+            carry: list[str] = []
+            while buf_lines and not buf_lines[-1].strip():
+                carry.insert(0, buf_lines.pop())
+            if buf_lines:
+                body_bytes = "".join(buf_lines).encode("utf-8")
+                df = _parse_csv_bytes_to_df(
+                    header_bytes,
+                    body_bytes,
+                    delimiter=delimiter,
+                    encoding="utf8",
+                    comment_prefix=comment_prefix,
+                )
+                if len(df) > 0:
+                    yield df
+            buf_lines = carry
+            buf_bytes = sum(len(x) * 2 for x in carry)
         elif buf_bytes > eff_cell_limit:
             if quote_parity == 1 and len(buf_lines) >= 2:
                 raise OversizedQuotedCellError(
@@ -258,7 +319,7 @@ def _iter_csv_utf16_chunks(
     if quote_parity != 0:
         raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
     if buf_lines:
-        body_bytes = "".join(buf_lines).encode("utf-8")
+        body_bytes = strip_trailing_blank_lines("".join(buf_lines).encode("utf-8"))
         if body_bytes.strip():
             df = _parse_csv_bytes_to_df(
                 header_bytes,
@@ -297,8 +358,11 @@ def _iter_csv_byte_chunks(
     comment_prefix: str | None = None,
     storage_options: dict[str, Any] | None = None,
     max_cell_bytes: int | None = None,
+    has_header: bool = True,
+    column_names: Sequence[str] | None = None,
 ) -> Iterator[pl.DataFrame]:
     """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead and fail-fast quote guards."""
+    validate_column_names(column_names, has_header)
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
     cell_limit = (
         int(max_cell_bytes)
@@ -320,6 +384,8 @@ def _iter_csv_byte_chunks(
                 comment_prefix=comment_prefix,
                 cell_limit=cell_limit,
                 explicit_max_cell=(max_cell_bytes is not None),
+                has_header=has_header,
+                column_names=column_names,
             )
             return
 
@@ -372,6 +438,32 @@ def _iter_csv_byte_chunks(
                     if eof_reached and not buf:
                         return
                     continue
+                if not has_header:
+                    # A quoted field may span lines: extend to the end of the whole first record.
+                    record, rest = cand, buf
+                    while record.count(b'"') % 2 != 0:
+                        nl = rest.find(b"\n")
+                        if nl == -1:
+                            if eof_reached and rest:
+                                record, rest = record + b"\n" + rest, b""
+                            break
+                        record, rest = record + b"\n" + rest[:nl], rest[nl + 1 :]
+                    if record.count(b'"') % 2 != 0:
+                        if eof_reached:
+                            raise ValueError("Malformed CSV: unclosed quote in first CSV record.")
+                        if len(cand) + len(buf) > budget_bytes * 2:
+                            raise MemoryBudgetExceededError(
+                                f"First CSV record exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
+                            )
+                        buf = cand + b"\n" + buf  # wait for the rest of the record
+                        break
+                    codec = "utf-8" if enc_norm in ("utf8", "utf-8", "utf8-lossy", "utf-8-sig") else encoding
+                    first_record = record.rstrip(b"\r").decode(codec, errors="replace")
+                    header_norm = _synthetic_header_line(
+                        first_record, delimiter=delimiter, column_names=column_names
+                    ).encode(codec)
+                    buf = cand + b"\n" + buf
+                    break
                 if cand.count(b'"') % 2 != 0:
                     raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
                 header_norm = cand.rstrip(b"\r") + b"\n"
@@ -382,6 +474,7 @@ def _iter_csv_byte_chunks(
                 continue
 
             if eof_reached:
+                buf = strip_trailing_blank_lines(buf)
                 if buf.strip():
                     if buf.count(b'"') % 2 == 1:
                         raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
@@ -422,8 +515,8 @@ def _iter_csv_byte_chunks(
                     )
                 continue
 
-            slice_bytes = buf[:split_pos]
-            buf = buf[split_pos:]
+            slice_bytes, held_back = _hold_back_trailing_blank_lines(buf[:split_pos])
+            buf = held_back + buf[split_pos:]
             if slice_bytes.strip():
                 df = _parse_csv_bytes_to_df(
                     header_norm,
@@ -446,6 +539,8 @@ def _iter_file_batches(
     storage_options: dict[str, Any] | None = None,
     max_cell_bytes: int | None = None,
     required_columns: set[str] | None = None,
+    has_header: bool = True,
+    column_names: Sequence[str] | None = None,
 ) -> tuple[pl.DataFrame | None, Iterator[pl.DataFrame]]:
     """Return (header_schema_sample_or_none, lazy_batch_iterator) for Parquet or CSV (local or cloud URI)."""
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
@@ -512,6 +607,8 @@ def _iter_file_batches(
         comment_prefix=comment_prefix,
         storage_options=storage_options,
         max_cell_bytes=max_cell_bytes,
+        has_header=has_header,
+        column_names=column_names,
     )
     first_chunk = next(chunk_iter, None)
     if first_chunk is None:
@@ -638,8 +735,11 @@ def audit_files_streaming(
     equality_delete_filters_by_file: Mapping[str, Sequence[tuple[list[str], pl.DataFrame]]] | None = None,
     extra_metadata: dict[str, Any] | None = None,
     ml_baseline_df: pl.DataFrame | None = None,
+    has_header: bool = True,
+    column_names: Sequence[str] | None = None,
 ) -> LakehouseGateResult:
     """Stream Parquet or CSV files under a bounded memory cap using pure Polars (or PyArrow when installed)."""
+    validate_column_names(column_names, has_header)
     t0 = time.perf_counter()
     active_policy = policy or FirewallPolicy()
     resolved_paths = [normalize_target(p) for p in file_paths]
@@ -738,6 +838,11 @@ def audit_files_streaming(
     mor_deleted_rows_filtered = 0
     mor_equality_deleted_rows_filtered = 0
     inline_affected = 0
+    header_columns: list[str] | None = None
+    # header_row_looks_like_data only applies to names read from a CSV file's first line.
+    csv_header_inferred = has_header and any(
+        not str(p).lower().split("?")[0].endswith(".parquet") for p in resolved_paths
+    )
     pk_null_or_empty = 0
     pk_date_like = 0
     f32_n_valid = 0
@@ -807,7 +912,11 @@ def audit_files_streaming(
             storage_options=storage_options,
             max_cell_bytes=max_cell_bytes,
             required_columns=req_eq_cols or None,
+            has_header=has_header,
+            column_names=column_names,
         )
+        if schema_sample is not None and header_columns is None:
+            header_columns = list(schema_sample.columns)
         if schema_sample is not None and not schema_hash:
             schema_hash = compute_schema_hash(schema_sample)
             if len(schema_sample) > 0 and resolved_cols is None:
@@ -865,7 +974,7 @@ def audit_files_streaming(
             total_rows += b_len
 
             # Additive deterministic checks
-            f_inline = _detect_inline_headers_and_null_bursts(batch_df)
+            f_inline = _detect_inline_headers_and_null_bursts(batch_df, csv_header_inferred=csv_header_inferred)
             inline_affected += f_inline.affected_rows
 
             if resolved_cols.id_col and resolved_cols.id_col in batch_df.columns:
@@ -1003,7 +1112,7 @@ def audit_files_streaming(
                                         threshold=0.10,
                                         summary=(
                                             f"Localized synthetic geo fingerprint on '{src_lbl}': "
-                                            f"H(ZIP|City)={b_ent:.4f} bits across {b_cities} cities and {b_streets} distinct streets."
+                                            f"H(ZIP | city, state)={b_ent:.4f} bits across {b_cities} city/state pairs and {b_streets} distinct streets."
                                         ),
                                         affected_rows=len(geo_df),
                                     )
@@ -1288,16 +1397,17 @@ def audit_files_streaming(
                 metric_value=round(cond_entropy, 4),
                 threshold=0.10,
                 summary=(
-                    f"Synthetic geo fingerprint on '{geo_source_label}': H(ZIP|City)={cond_entropy:.4f} bits "
-                    f"across {n_cities} cities and {n_streets} distinct streets."
+                    f"Synthetic geo fingerprint on '{geo_source_label}': H(ZIP | city, state)={cond_entropy:.4f} bits "
+                    f"across {n_cities} city/state pairs and {n_streets} distinct streets."
                     if geo_trig
-                    else f"Realistic geo entropy on '{geo_source_label}': H(ZIP|City)={cond_entropy:.3f} bits "
-                    f"across {n_cities} cities ({n_streets} streets)."
+                    else f"Realistic geo entropy on '{geo_source_label}': H(ZIP | city, state)={cond_entropy:.3f} bits "
+                    f"across {n_cities} city/state pairs ({n_streets} streets)."
                 ),
             )
 
     core_findings = [
         inline_finding,
+        _detect_header_row_looks_like_data(header_columns or [], csv_header_inferred=csv_header_inferred),
         year_day_finding,
         pk_finding,
         f32_finding,
@@ -1381,6 +1491,7 @@ def audit_files_streaming(
         1 for f in core_findings if f.category == "STATISTICAL_SYNTHETIC" and f.triggered
     )
     precision_hits = sum(1 for f in core_findings if f.category == "FINANCIAL_PRECISION" and f.triggered)
+    input_config_hits = sum(1 for f in core_findings if f.category == "INPUT_CONFIG" and f.triggered)
     drift_hits = [f for f in probabilistic_drift_findings if f.triggered]
     synthetic_hits = builtin_synthetic_hits + len(drift_hits)
 
@@ -1413,7 +1524,7 @@ def audit_files_streaming(
         or (active_policy.strict_taint and tainted)
     ):
         tier = TIER_3_HARD_REFUSAL
-    elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted:
+    elif builtin_synthetic_hits == 1 or precision_hits >= 1 or tainted or input_config_hits >= 1:
         tier = TIER_2_PROBABILISTIC
     else:
         tier = TIER_1_DETERMINISTIC
@@ -1423,6 +1534,7 @@ def audit_files_streaming(
         + (builtin_synthetic_hits * 0.30)
         + (precision_hits * 0.15)
         + (len(drift_hits) * 0.10)
+        + (input_config_hits * 0.10)
     )
     authenticity_score = round(max(0.0, 1.0 - penalty), 4)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
