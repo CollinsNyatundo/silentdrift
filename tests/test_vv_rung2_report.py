@@ -41,6 +41,8 @@ def test_adjudication_rules() -> None:
     assert analyze.adjudicate({"fired": [header], "independent_check": seen}) == "confirmed_defect"
     assert analyze.adjudicate({"fired": [header], "independent_check": unseen}) == "false_positive"
     assert analyze.adjudicate({"fired": [header, geo], "independent_check": seen}) == "false_positive"
+    config = {"detector": "header_row_looks_like_data", "category": "INPUT_CONFIG", "summary": ""}
+    assert analyze.adjudicate({"fired": [header, config], "independent_check": seen}) == "false_positive"
 
 
 needs_results = pytest.mark.skipif(not (HELD / "report.json").exists(), reason="rung-2 results not committed")

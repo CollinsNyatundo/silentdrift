@@ -63,9 +63,7 @@ def adjudicate(res: dict[str, Any]) -> str:
     """'confirmed_defect' or 'false_positive' for a TIER_3 held-out verdict (protocol rules)."""
     chk = res.get("independent_check") or {}
     for f in res.get("fired", []):
-        if f["category"] == "INPUT_CONFIG":
-            continue
-        if f["detector"] != CONFIRMABLE:
+        if f["detector"] != CONFIRMABLE:  # includes INPUT_CONFIG findings: none is independently confirmable
             return "false_positive"
         if not (chk.get("header_equal_rows", 0) > 0 or chk.get("interior_empty_rows", 0) > 0):
             return "false_positive"
