@@ -49,4 +49,4 @@ The injected column is chosen without looking at which column SilentDrift would 
 
 ## Amendments
 
-None yet.
+- 2026-12-21, before any result was seen. A pilot of shard 0 of 8 hit Colab's 55-minute limit while still preparing variants and returned nothing. Cause: the inline-header injection built rows as Python tuples, which is very slow on wide OpenML tables. Changes: (1) the injection now places the header and empty rows with Polars, same positions as above; (2) a background is the first 50,000 rows **or the first 2,000,000 cells, whichever is fewer** (at least 100 rows); (3) files run in batches of 6 and each file's result is printed as soon as it is done; (4) 16 shards instead of 8. The pathology rules, detection rules and pass rule are unchanged.

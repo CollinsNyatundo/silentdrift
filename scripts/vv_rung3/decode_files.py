@@ -1,0 +1,51 @@
+"""Decode a rung-3a Colab log into benchmarks/heldout/rung3a/shard_NN.json.
+
+Usage: python decode_files.py <log file> <shard index> <shard count> <before sha> <after sha>
+Keeps every `FILE` line, so a run cut short still contributes the files it finished.
+"""
+
+from __future__ import annotations
+
+import base64
+import gzip
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main(argv: list[str]) -> int:
+    log, shard, shards, before, after = Path(argv[1]), int(argv[2]), int(argv[3]), argv[4], argv[5]
+    files, header = [], {}
+    for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line.startswith("FILE "):
+            try:
+                files.append(json.loads(gzip.decompress(base64.b64decode(line[5:]))))
+            except Exception:  # noqa: BLE001 - a line cut by the Colab CLI is skipped and counted
+                header["undecodable_lines"] = header.get("undecodable_lines", 0) + 1
+        elif line.startswith("HEADER "):
+            header.update(json.loads(line[7:]))
+    first = files[0] if files else {}
+    out = {
+        "before_sha": header.get("before_sha", before),
+        "after_sha": header.get("after_sha", after),
+        "before_version": header.get("before_version", first.get("before_version")),
+        "after_version": header.get("after_version", first.get("after_version")),
+        "manifest_sha256": header.get("manifest_sha256"),
+        "shard": shard,
+        "shards": shards,
+        "complete": "HEADER" in log.read_text(encoding="utf-8", errors="replace"),
+        "undecodable_lines": header.get("undecodable_lines", 0),
+        "files": files,
+    }
+    dest = ROOT / "benchmarks" / "heldout" / "rung3a" / f"shard_{shard:02d}.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    print(f"{dest.name}: {len(files)} files, complete={out['complete']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

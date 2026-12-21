@@ -5,7 +5,8 @@ Usage: python colab_inject.py <before SHA> <after SHA> <shard index> <shard coun
 See docs/validation/rung3-injection-protocol.md. For each frozen rung-2 file: download and check
 its SHA-256, build the background and the injected variants, then run every variant through
 `silentdrift validate` under both versions (each installed from GitHub into its own folder and
-run in its own worker process). Prints results as gzip+base64 between RESULTS_BEGIN / RESULTS_END.
+run in its own worker process). Prints one `FILE <gzip+base64 JSON>` line per file as it finishes, then a `HEADER` line and `SHARD_END`,
+so a run cut short still keeps the files it finished.
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ from typing import Any
 REPO = "CollinsNyatundo/silentdrift"
 UA = {"User-Agent": "silentdrift-heldout-run/1.0"}
 BACKGROUND_ROWS = 50_000
+BACKGROUND_CELLS = 2_000_000
+BATCH = 6
 MIN_ROWS = 50
 WORK = Path(tempfile.gettempdir()) / "sd_rung3a"
 
@@ -159,25 +162,21 @@ def build_variants(df: Any, out_dir: Path) -> dict[str, Any]:
             write("p3", df.with_columns(pl.col(c).map_elements(f32, return_dtype=pl.String)), c)
             break
 
-    rows = df.rows()
-    header = tuple(cols)
-    blank = tuple([None] * len(cols))
-    injected: list[tuple[Any, ...]] = []
+    # Header copies after every 526th row and empty rows after every 345th, placed by sort key.
     if n >= 1052:
-        for i, r in enumerate(rows):
-            injected.append(r)
-            if (i + 1) % 526 == 0:
-                injected.append(header)
-            if (i + 1) % 345 == 0:
-                injected.append(blank)
+        hdr_at = [i + 0.25 for i in range(525, n, 526)]
+        blank_at = [i + 0.5 for i in range(344, n, 345)]
     else:
-        for i, r in enumerate(rows):
-            injected.append(r)
-            if i == n // 3:
-                injected.append(header)
-            if i == (2 * n) // 3:
-                injected.append(blank)
-    p4 = pl.DataFrame(injected, schema=[(c, pl.String) for c in cols], orient="row")
+        hdr_at = [n // 3 + 0.25]
+        blank_at = [(2 * n) // 3 + 0.5]
+    body = df.with_columns(pl.int_range(0, n).cast(pl.Float64).alias("__o"))
+    headers = pl.DataFrame({c: [c] * len(hdr_at) for c in cols}, schema={c: pl.String for c in cols}).with_columns(
+        pl.Series("__o", hdr_at, dtype=pl.Float64)
+    )
+    blanks = pl.DataFrame({c: [None] * len(blank_at) for c in cols}, schema={c: pl.String for c in cols}).with_columns(
+        pl.Series("__o", blank_at, dtype=pl.Float64)
+    )
+    p4 = pl.concat([body, headers, blanks], how="vertical").sort("__o").drop("__o")
     write("p4", p4, None)
     return out
 
@@ -186,10 +185,14 @@ def load_background(path: Path, fmt: str) -> Any:
     import polars as pl
 
     if fmt == "parquet":
-        df = pl.read_parquet(path, n_rows=BACKGROUND_ROWS)
-        keep = [c for c, t in df.schema.items() if not isinstance(t, (pl.List, pl.Struct, pl.Array, pl.Binary))]
+        schema = pl.read_parquet_schema(path)
+        keep = [c for c, t in schema.items() if not isinstance(t, (pl.List, pl.Struct, pl.Array, pl.Binary))]
+        rows = max(100, min(BACKGROUND_ROWS, BACKGROUND_CELLS // max(len(keep), 1)))
+        df = pl.read_parquet(path, columns=keep, n_rows=rows)
         return df.select([pl.col(c).cast(pl.String) for c in keep])
-    return pl.read_csv(path, infer_schema=False, n_rows=BACKGROUND_ROWS, null_values=[""])
+    head = pl.read_csv(path, infer_schema=False, n_rows=1, null_values=[""])
+    rows = max(100, min(BACKGROUND_ROWS, BACKGROUND_CELLS // max(len(head.columns), 1)))
+    return pl.read_csv(path, infer_schema=False, n_rows=rows, null_values=[""])
 
 
 def prepare(rec: dict[str, Any]) -> dict[str, Any]:
@@ -247,39 +250,40 @@ def main(argv: list[str]) -> int:
     todo = [r for i, r in enumerate(todo) if i % shards == shard]
     print(f"rung3a shard={shard}/{shards} n={len(todo)} manifest_sha256={hashlib.sha256(raw).hexdigest()}", flush=True)
     t0 = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        prepared = list(pool.map(prepare, todo))
-    print(f"prepared in {time.perf_counter() - t0:.0f}s", flush=True)
-    jobs = {f"{i}:{name}": v["path"] for i, p in enumerate(prepared) for name, v in p["jobs"].items()}
-    res_before = run_version(sd_before, jobs, "before")
-    res_after = run_version(sd_after, jobs, "after")
-    files = []
-    for i, p in enumerate(prepared):
-        variants = {}
-        for name, v in p.pop("jobs").items():
-            variants[name] = {
-                "column": v["column"],
-                "before": res_before["results"].get(f"{i}:{name}"),
-                "after": res_after["results"].get(f"{i}:{name}"),
-            }
-        files.append({**p, "variants": variants})
-    payload = {
+    header = {
         "before_sha": before,
         "after_sha": after,
-        "before_version": res_before["version"],
-        "after_version": res_after["version"],
         "manifest_sha256": hashlib.sha256(raw).hexdigest(),
         "shard": shard,
         "shards": shards,
         "python": sys.version.split()[0],
-        "files": files,
     }
+    versions: dict[str, str] = {}
+    for start in range(0, len(todo), BATCH):
+        batch = todo[start : start + BATCH]
+        with ThreadPoolExecutor(max_workers=BATCH) as pool:
+            prepared = list(pool.map(prepare, batch))
+        jobs = {f"{i}:{name}": v["path"] for i, p in enumerate(prepared) for name, v in p["jobs"].items()}
+        res_before = run_version(sd_before, jobs, "before")
+        res_after = run_version(sd_after, jobs, "after")
+        versions = {"before_version": res_before["version"], "after_version": res_after["version"]}
+        for i, p in enumerate(prepared):
+            variants = {}
+            for name, v in p.pop("jobs").items():
+                variants[name] = {
+                    "column": v["column"],
+                    "before": res_before["results"].get(f"{i}:{name}"),
+                    "after": res_after["results"].get(f"{i}:{name}"),
+                }
+            rec = {**p, "variants": variants, **versions}
+            print("FILE " + base64.b64encode(gzip.compress(json.dumps(rec).encode())).decode(), flush=True)
+        for d in WORK.iterdir():
+            if d.is_dir() and not d.name.startswith("sd_"):
+                shutil.rmtree(d, ignore_errors=True)
+        print(f"progress {min(start + BATCH, len(todo))}/{len(todo)} {time.perf_counter() - t0:.0f}s", flush=True)
+    print("HEADER " + json.dumps({**header, **versions}), flush=True)
     print(f"done in {time.perf_counter() - t0:.0f}s", flush=True)
-    blob = base64.b64encode(gzip.compress(json.dumps(payload).encode())).decode()
-    print("RESULTS_BEGIN")
-    for k in range(0, len(blob), 4000):
-        print(blob[k : k + 4000])
-    print("RESULTS_END", flush=True)
+    print("SHARD_END", flush=True)
     time.sleep(5)
     return 0
 
