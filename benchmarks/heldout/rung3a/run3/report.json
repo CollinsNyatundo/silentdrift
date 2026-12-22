@@ -1,0 +1,519 @@
+{
+ "run": {
+  "before_sha": "4873256",
+  "after_sha": "6de715fe6cbcd89d22d6cd719d65752ff92247fa",
+  "before_version": "2.7.0",
+  "after_version": "2.8.0",
+  "manifest_sha256": "7067b7b67de31116e9a9c20e4f65f90a16df996b563c678308431004578e5084",
+  "shards_present": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15
+  ],
+  "shards_expected": 16
+ },
+ "files_total": 857,
+ "outcomes": {
+  "changed_since_freeze": 14,
+  "download_failed": 16,
+  "prepared": 827
+ },
+ "no_background": 21,
+ "pathology": {
+  "p1": {
+   "name": "year/day swap",
+   "detector": "year_day_swap",
+   "applicable": 58,
+   "before": {
+    "x": 23,
+    "n": 58,
+    "rate": 0.396552,
+    "ci95": [
+     0.270457,
+     0.533585
+    ]
+   },
+   "after": {
+    "x": 22,
+    "n": 58,
+    "rate": 0.37931,
+    "ci95": [
+     0.255108,
+     0.516282
+    ]
+   },
+   "lost": [
+    {
+     "source": "datagov",
+     "source_id": "HRSA-OFAAM-20",
+     "column": "Data Warehouse Record Create Date",
+     "before_fired": [
+      [
+       "year_day_swap",
+       "STRUCTURAL_HARD",
+       "CRITICAL"
+      ]
+     ],
+     "after_fired": [],
+     "after_id_col": null,
+     "fired_on_background_2_7_0": true
+    }
+   ],
+   "gained": 0
+  },
+  "p2": {
+   "name": "key wipe",
+   "detector": "ddmmyy_key_wipe",
+   "applicable": 170,
+   "before": {
+    "x": 26,
+    "n": 170,
+    "rate": 0.152941,
+    "ci95": [
+     0.102404,
+     0.216009
+    ]
+   },
+   "after": {
+    "x": 24,
+    "n": 170,
+    "rate": 0.141176,
+    "ci95": [
+     0.092596,
+     0.20274
+    ]
+   },
+   "lost": [
+    {
+     "source": "datagov",
+     "source_id": "https://www.arcgis.com/home/item.html?id=3e40c092b12b4d418a8bb1755aef4104&sublayer=166",
+     "column": "OBJECTID",
+     "before_fired": [
+      [
+       "ddmmyy_key_wipe",
+       "STRUCTURAL_HARD",
+       "CRITICAL"
+      ]
+     ],
+     "after_fired": [
+      [
+       "ddmmyy_key_wipe",
+       "STRUCTURAL_HARD",
+       "MEDIUM"
+      ]
+     ],
+     "after_id_col": "RDWY_ID",
+     "fired_on_background_2_7_0": true
+    },
+    {
+     "source": "datagov",
+     "source_id": "http://datainventory.doi.gov/id/dataset/FWS_ServCat_135773",
+     "column": "OID_",
+     "before_fired": [
+      [
+       "ddmmyy_key_wipe",
+       "STRUCTURAL_HARD",
+       "CRITICAL"
+      ],
+      [
+       "weekday_uniformity",
+       "STATISTICAL_SYNTHETIC",
+       "MEDIUM"
+      ]
+     ],
+     "after_fired": [
+      [
+       "ddmmyy_key_wipe",
+       "STRUCTURAL_HARD",
+       "MEDIUM"
+      ],
+      [
+       "weekday_uniformity",
+       "STATISTICAL_SYNTHETIC",
+       "MEDIUM"
+      ]
+     ],
+     "after_id_col": "Reference",
+     "fired_on_background_2_7_0": true
+    }
+   ],
+   "gained": 0
+  },
+  "p3": {
+   "name": "float32",
+   "detector": "float32_quantization",
+   "applicable": 421,
+   "before": {
+    "x": 152,
+    "n": 421,
+    "rate": 0.361045,
+    "ci95": [
+     0.315096,
+     0.408963
+    ]
+   },
+   "after": {
+    "x": 152,
+    "n": 421,
+    "rate": 0.361045,
+    "ci95": [
+     0.315096,
+     0.408963
+    ]
+   },
+   "lost": [],
+   "gained": 0
+  },
+  "p4": {
+   "name": "inline headers and blank rows",
+   "detector": "inline_headers_and_nulls",
+   "applicable": 731,
+   "before": {
+    "x": 731,
+    "n": 731,
+    "rate": 1.0,
+    "ci95": [
+     0.994966,
+     1.0
+    ]
+   },
+   "after": {
+    "x": 731,
+    "n": 731,
+    "rate": 1.0,
+    "ci95": [
+     0.994966,
+     1.0
+    ]
+   },
+   "lost": [],
+   "gained": 0
+  }
+ },
+ "replay_in_sample": {
+  "files": 827,
+  "tiers": {
+   "TIER_1_DETERMINISTIC -> TIER_1_DETERMINISTIC": 763,
+   "read_error -> TIER_3_HARD_REFUSAL": 21,
+   "TIER_3_HARD_REFUSAL -> TIER_3_HARD_REFUSAL": 10,
+   "TIER_2_PROBABILISTIC -> TIER_2_PROBABILISTIC": 28,
+   "TIER_3_HARD_REFUSAL -> TIER_2_PROBABILISTIC": 4,
+   "TIER_3_HARD_REFUSAL -> TIER_1_DETERMINISTIC": 1
+  },
+  "agree_with_rung2": 823,
+  "compared_with_rung2": 827,
+  "rung2_false_positives_after": [
+   {
+    "source": "uci",
+    "source_id": "938",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://doi.org/10.23719/1522409",
+    "after": "TIER_2_PROBABILISTIC",
+    "after_fired": [
+     "ddmmyy_key_wipe"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://www.arcgis.com/home/item.html?id=3e40c092b12b4d418a8bb1755aef4104&sublayer=166",
+    "after": "TIER_2_PROBABILISTIC",
+    "after_fired": [
+     "ddmmyy_key_wipe"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "HRSA-OFAAM-20",
+    "after": "TIER_1_DETERMINISTIC",
+    "after_fired": []
+   },
+   {
+    "source": "datagov",
+    "source_id": "http://datainventory.doi.gov/id/dataset/FWS_ServCat_135773",
+    "after": "TIER_2_PROBABILISTIC",
+    "after_fired": [
+     "ddmmyy_key_wipe"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://www.arcgis.com/home/item.html?id=673b09f1fecd4a53ad8a8b6d2305958b&sublayer=20",
+    "after": "TIER_2_PROBABILISTIC",
+    "after_fired": [
+     "ddmmyy_key_wipe"
+    ]
+   }
+  ],
+  "rung2_confirmed_defects_after": [
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72361",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1237",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "openml",
+    "source_id": "4563",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/134187",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table02.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72359",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table03.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://datainventory.usbr.gov/rise/item/72360",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table04.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "inline_headers_and_nulls"
+    ]
+   }
+  ],
+  "rung2_read_errors_after": [
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1227",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table11.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table12.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/2007",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/nvss/birth/cohort/Table13.csv",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "uci",
+    "source_id": "22",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://data.transportation.gov/api/views/xegp-m7m8",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://doi.org/10.23719/1531733",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "uci",
+    "source_id": "148",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "ark:/88434/mds2-2298",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "slaa-2022",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "openml",
+    "source_id": "42088",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/Data_Briefs/db034/fig02.csv#x2013;%201%20KB%5D</a>%20",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/Data_Briefs/db034/fig04.csv#x2013;%201%20KB%5D</a>%20",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "10.3334/ORNLDAAC/1196",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "uci",
+    "source_id": "58",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "mcc-disagg-003",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "uci",
+    "source_id": "38",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "VA-VBA-INS2010-001",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "datagov",
+    "source_id": "http://datainventory.doi.gov/id/dataset/FWS_ServCat_154534",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   },
+   {
+    "source": "uci",
+    "source_id": "270",
+    "after": "TIER_3_HARD_REFUSAL",
+    "after_fired": [
+     "input_unreadable"
+    ]
+   }
+  ]
+ },
+ "pass": {
+  "lost_detections": 0,
+  "lost_where_2_7_0_fired_on_background": 3,
+  "confirmed_defects_still_refused": true,
+  "passed": true
+ },
+ "run_label": "run3",
+ "in_sample_for_detection": true
+}
