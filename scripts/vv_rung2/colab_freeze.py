@@ -1,9 +1,9 @@
 """Rung-2 freeze: download every candidate and record its SHA-256. Runs on a fresh Colab VM.
 
 SilentDrift is deliberately not installed here, so no verdict can influence the manifest.
-Usage: python colab_freeze.py <raw URL of candidates.json> [<raw URL of an earlier manifest>]
-With an earlier manifest (rung 3b), a payload that is not CSV text (HTML, ZIP, PDF, XML, JSON, old
-Excel), a byte-for-byte duplicate, and a file already in the earlier manifest are recorded, not frozen.
+Usage: python colab_freeze.py <raw URL of candidates.json> [<raw URL of an earlier manifest> ...]
+With earlier manifests (rung 3b), a payload that is not CSV text (HTML, ZIP, PDF, XML, JSON, old
+Excel), a byte-for-byte duplicate, and a file already in an earlier manifest are recorded, not frozen.
 Prints the manifest as gzip+base64 between MANIFEST_BEGIN / MANIFEST_END markers.
 """
 
@@ -136,9 +136,11 @@ def main(argv: list[str]) -> int:
                 print(f"progress {i}/{len(entries)}", flush=True)
     results.sort(key=lambda r: (r["source"], r["source_id"]))
     if STRICT:
-        with urllib.request.urlopen(urllib.request.Request(argv[2], headers=UA), timeout=120) as resp:
-            earlier = json.loads(resp.read())
-        drop_duplicates(results, {r["sha256"] for r in earlier["files"] if r.get("sha256")})
+        seen_before: set[str] = set()
+        for url in argv[2:]:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as resp:
+                seen_before |= {r["sha256"] for r in json.loads(resp.read())["files"] if r.get("sha256")}
+        drop_duplicates(results, seen_before)
     manifest = {
         "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "candidates_url": argv[1],

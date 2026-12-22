@@ -6,8 +6,10 @@ CSV resource is listed, screened by the rung-2 rules (generated data, previously
 dropped if its URL appears in the rung-2 manifest. The pick is ordered by a hash of source and id,
 not by popularity, with at most 8 datasets per publishing organisation.
 
-Usage: python scripts/vv_rung3/build_candidates.py
+Usage: python scripts/vv_rung3/build_candidates.py [topup]
 Writes benchmarks/heldout_r3/candidates.json (read by scripts/vv_rung2/colab_freeze.py).
+`topup` reads three more catalogues with the same rules and writes candidates_topup.json
+(rung-3b protocol, amendment of 2026-12-22 after the first freeze).
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -41,6 +44,11 @@ PORTALS = {
     "datagovuk": "https://data.gov.uk/api/action/package_search",
     "opencanada": "https://open.canada.ca/data/api/action/package_search",
     "datagovau": "https://data.gov.au/data/api/3/action/package_search",
+}
+TOPUP_PORTALS = {
+    "datagovie": "https://data.gov.ie/api/3/action/package_search",
+    "hdx": "https://data.humdata.org/api/3/action/package_search",
+    "qld": "https://www.data.qld.gov.au/api/3/action/package_search",
 }
 TARGET_PER_PORTAL = 700
 PER_ORG_CAP = 8
@@ -115,7 +123,7 @@ def collect(source: str, base: str, seen_urls: set[str]) -> tuple[list[dict[str,
             }
             reason = None if csv_res else "no_csv_resource_url"
             if not reason and entry["url"] in seen_urls:
-                reason = "in_rung2_manifest"
+                reason = "url_already_listed"
             reason = reason or _screen(f"{title} {_text(p.get('notes_translated') or p.get('notes'))[:2000]}")
             (dropped if reason else kept).append({**entry, "excluded_reason": reason} if reason else entry)
         start += len(page)
@@ -140,12 +148,19 @@ def cap(entries: list[dict[str, Any]], source: str) -> list[dict[str, Any]]:
 
 
 def main() -> int:
+    topup = "topup" in sys.argv[1:]
+    portals = TOPUP_PORTALS if topup else PORTALS
+    out_path = OUT.with_name("candidates_topup.json") if topup else OUT
     seen_urls = {r.get("url") for r in json.loads(RUNG2_MANIFEST.read_text(encoding="utf-8"))["files"]}
+    if topup:
+        seen_urls |= {e["url"] for e in json.loads(OUT.read_text(encoding="utf-8"))["heldout_real"]}
     heldout: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
     pools: dict[str, int] = {}
-    for source, base in PORTALS.items():
-        kept, dropped = collect(source, base, seen_urls)
+    with ThreadPoolExecutor(max_workers=len(portals)) as pool:
+        futs = {s: pool.submit(collect, s, base, seen_urls) for s, base in portals.items()}
+    for source, fut in futs.items():
+        kept, dropped = fut.result()
         pools[source] = len(kept)
         heldout += cap(kept, source)
         excluded += dropped
@@ -161,12 +176,12 @@ def main() -> int:
         "counts": {
             "heldout_real": len(heldout),
             "pool_after_screening": pools,
-            "by_source": {s: sum(1 for e in heldout if e["source"] == s) for s in PORTALS},
+            "by_source": {s: sum(1 for e in heldout if e["source"] == s) for s in portals},
             "excluded": len(excluded),
         },
     }
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps(payload["counts"]))
     return 0
 
