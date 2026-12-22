@@ -565,13 +565,23 @@ class KeyEvidence:
     def key_like(self) -> bool:
         return self.unique_where_filled and not self.alternative_keys
 
+    @property
+    def no_value_survived(self) -> bool:
+        """Every cell is empty or an ISO date, with at least one empty: the trace of a coercion wipe.
+
+        An optional reference field keeps some real values, and a date-keyed column has no gaps,
+        so neither matches. This holds even when another unique ID column sits beside it.
+        """
+        return self.null_or_empty > 0 and self.null_or_empty + self.date_like == self.rows
+
 
 def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: bool) -> DetectorFinding:
     """Grade a key-wipe signal by how sure we are that ``id_col`` is the key.
 
-    TIER_3 (CRITICAL) needs key evidence: a key the caller declared, or a guessed column that
+    TIER_3 (CRITICAL) needs key evidence: a key the caller declared, a guessed column that
     looks like a key (its filled non-date values are unique and no fully filled, fully unique
-    ID-named column sits beside it). Otherwise the signal is flagged (MEDIUM, TIER_2): an
+    ID-named column sits beside it), or a guessed column in which no original value survived
+    (every cell empty or an ISO date). Otherwise the signal is flagged (MEDIUM, TIER_2): an
     optional reference field or a code column with empty cells looks exactly like a wiped key.
     """
     if not id_col or ev.rows == 0:
@@ -590,7 +600,10 @@ def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: boo
     corrupt = ev.null_or_empty + ev.date_like
     rate = corrupt / n
     triggered = null_hit or date_hit
-    hard = triggered and (declared or ev.key_like)
+    # A gap-free column of ISO dates is a date-keyed column, not a wiped key: invalid day/month
+    # values always leave empty cells behind.
+    all_dates_no_gaps = ev.date_like == ev.rows and ev.null_or_empty == 0
+    hard = triggered and (declared or ((ev.key_like or ev.no_value_survived) and not all_dates_no_gaps))
     counts = f"{ev.null_or_empty:,d} NULL/empty IDs and {ev.date_like:,d} date-coerced IDs ({rate*100:.1f}% affected)"
     if not triggered:
         summary = f"Primary key '{id_col}' integrity verified."

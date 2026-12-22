@@ -29,7 +29,16 @@ from silentdrift.firewall import (
     ColumnMapping,
 )
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "mutated"
+
+@pytest.fixture(scope="module")
+def mutated(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Built here because data/ is not in the repository."""
+    from silentdrift.cli import _build_builtin_golden
+    from silentdrift.mutator import generate_chaos_suite
+
+    return generate_chaos_suite(
+        _build_builtin_golden(rows=5000), tmp_path_factory.mktemp("mutated"), sample_rows=5000, seed=42
+    )
 
 
 def _finding(receipt: object, name: str) -> object:
@@ -103,8 +112,8 @@ def test_declared_key_with_empty_cells_is_still_refused() -> None:
     assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"  # type: ignore[attr-defined]
 
 
-def test_date_coerced_key_fixture_is_still_refused() -> None:
-    df = pl.read_csv(DATA / "p2_ddmmyy_key_wipe.csv", infer_schema=False)
+def test_date_coerced_key_fixture_is_still_refused(mutated: dict[str, Path]) -> None:
+    df = pl.read_csv(mutated["p2_ddmmyy_key_wipe"], infer_schema=False)
     receipt = _eval(df)
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
     assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"  # type: ignore[attr-defined]
@@ -147,8 +156,8 @@ def test_period_boundary_dates_are_not_a_swap() -> None:
     assert receipt.adjudication_tier != TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
 
 
-def test_swap_fixture_is_still_refused() -> None:
-    df = pl.read_csv(DATA / "p1_year_day_swap.csv", infer_schema=False)
+def test_swap_fixture_is_still_refused(mutated: dict[str, Path]) -> None:
+    df = pl.read_csv(mutated["p1_year_day_swap"], infer_schema=False)
     receipt = _eval(df)
     assert _finding(receipt, "year_day_swap").triggered  # type: ignore[attr-defined]
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
@@ -256,9 +265,9 @@ def test_streaming_guessed_sparse_key_is_not_a_hard_refusal(tmp_path: Path) -> N
     assert declared.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
 
 
-def test_streaming_fixtures_are_still_refused() -> None:
+def test_streaming_fixtures_are_still_refused(mutated: dict[str, Path]) -> None:
     for name, detector in (("p2_ddmmyy_key_wipe", "ddmmyy_key_wipe"), ("p1_year_day_swap", "year_day_swap")):
-        receipt = _stream(DATA / f"{name}.csv")
+        receipt = _stream(mutated[name])
         assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL, name  # type: ignore[attr-defined]
         assert _finding(receipt, detector).severity == "CRITICAL", name  # type: ignore[attr-defined]
 
@@ -295,3 +304,39 @@ def test_small_integer_key_wiped_to_empty_is_still_refused() -> None:
     receipt = _eval(df)
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
     assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"  # type: ignore[attr-defined]
+
+
+def test_wiped_key_beside_other_unique_ids_is_still_refused() -> None:
+    """Rung 3a run 2: a wipe leaves no original value, even when another unique ID column exists."""
+    n = 120
+    df = pl.DataFrame(
+        {
+            "id": [None] * n,
+            "document_id": [f"D{i:05d}" for i in range(n)],
+            "text": [("a", "b", "c")[i % 3] for i in range(n)],
+        }
+    )
+    assert _eval(df).adjudication_tier == TIER_3_HARD_REFUSAL
+    mixed = df.with_columns(pl.Series("id", ["2019-01-%02d" % (i % 28 + 1) if i % 5 == 0 else None for i in range(n)]))
+    receipt = _eval(mixed.with_columns(pl.Series("ObjectId", [str(i) for i in range(n)])))
+    assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL
+    assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"
+
+
+def test_optional_reference_beside_unique_key_with_real_values_is_not_refused() -> None:
+    """A sparse field that keeps some real values is not a wipe when a unique ID column exists."""
+    n = 120
+    df = pl.DataFrame(
+        {
+            "universalreferenceid": [f"U{i}" if i % 5 == 0 else None for i in range(n)],
+            "OBJECTID": [str(i) for i in range(n)],
+            "v": [str(i % 7) for i in range(n)],
+        }
+    )
+    assert _eval(df).adjudication_tier != TIER_3_HARD_REFUSAL
+
+
+def test_date_keyed_column_without_gaps_is_not_refused() -> None:
+    n = 120
+    df = pl.DataFrame({"date_id": ["2020-%02d-%02d" % (i % 12 + 1, i % 28 + 1) for i in range(n)], "v": [str(i) for i in range(n)]})
+    assert _eval(df).adjudication_tier != TIER_3_HARD_REFUSAL

@@ -89,6 +89,11 @@ def build_report() -> dict[str, Any]:
                     "before_fired": f["variants"][key]["before"].get("fired"),
                     "after_fired": f["variants"][key]["after"].get("fired"),
                     "after_id_col": f["variants"][key]["after"].get("id_col"),
+                    # 2.7.0 already fired the target detector on the un-injected background: its
+                    # "detection" was the rung-2 false refusal, not a catch of the injection.
+                    "fired_on_background_2_7_0": any(
+                        x[0] == det for x in ((f["variants"].get("background") or {}).get("before") or {}).get("fired", [])
+                    ),
                 }
                 for f in lost
             ],
@@ -123,7 +128,8 @@ def build_report() -> dict[str, Any]:
     replay["rung2_read_errors_after"] = read_errors_after
 
     no_bg = [f for f in ran if not str(f.get("background", "")).startswith("ok")]
-    total_lost = sum(len(p["lost"]) for p in pathology.values())
+    total_lost = sum(1 for p in pathology.values() for x in p["lost"] if not x["fired_on_background_2_7_0"])
+    lost_bg = sum(1 for p in pathology.values() for x in p["lost"] if x["fired_on_background_2_7_0"])
     defects_kept = all(d["after"] == "TIER_3_HARD_REFUSAL" for d in defects_after)
     return {
         "run": meta,
@@ -132,7 +138,8 @@ def build_report() -> dict[str, Any]:
         "no_background": len(no_bg),
         "pathology": pathology,
         "replay_in_sample": replay,
-        "pass": {"lost_detections": total_lost, "confirmed_defects_still_refused": defects_kept,
+        "pass": {"lost_detections": total_lost, "lost_where_2_7_0_fired_on_background": lost_bg,
+                 "confirmed_defects_still_refused": defects_kept,
                  "passed": total_lost == 0 and defects_kept},
     }
 
@@ -165,10 +172,17 @@ def render_md(rep: dict[str, Any]) -> str:
             f"| {p['name']} (`{p['detector']}`) | {p['applicable']} | {_pct(p['before'])} | {_pct(p['after'])} | "
             f"{len(p['lost'])} | {p['gained']} |"
         )
-    lines += ["", f"**Pass rule (no lost detection, confirmed defects still refused): {'PASSED' if rep['pass']['passed'] else 'FAILED'}.**", ""]
+    lines += [
+        "",
+        f"**Pass rule (no lost detection, confirmed defects still refused): {'PASSED' if rep['pass']['passed'] else 'FAILED'}.** "
+        f"Lost: {rep['pass']['lost_detections']}; not counted because 2.7.0 fired on the un-injected background: "
+        f"{rep['pass']['lost_where_2_7_0_fired_on_background']} (protocol amendment of 2026-12-22).",
+        "",
+    ]
     for p in rep["pathology"].values():
         for x in p["lost"]:
-            lines.append(f"- Lost ({p['name']}): {x['source']} `{x['source_id']}`, column `{x['column']}`; 2.8.0 fired {x['after_fired']}.")
+            tag = " Not counted: 2.7.0 already fired it on the un-injected background." if x["fired_on_background_2_7_0"] else ""
+            lines.append(f"- Lost ({p['name']}): {x['source']} `{x['source_id']}`, column `{x['column']}`; 2.8.0 fired {x['after_fired']}.{tag}")
     rp = rep["replay_in_sample"]
     lines += [
         "",
