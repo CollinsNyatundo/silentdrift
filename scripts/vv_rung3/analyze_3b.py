@@ -79,6 +79,8 @@ def build_report() -> dict[str, Any]:
                 tier2[name] = tier2.get(name, 0) + 1
     encoding = [r for r in refusals if any(x[0] == "input_unreadable" and x[1] == "INPUT_CONFIG" for x in r["fired"])]
 
+    ragged = [r for r in refusals if any(x[0] == "input_unreadable" and x[1] == "STRUCTURAL_HARD" for x in r["fired"])]
+
     pathology: dict[str, Any] = {}
     for key, (det, crit) in PATHOLOGIES.items():
         applic = [f for f in ran if key in f["variants"]]
@@ -104,9 +106,11 @@ def build_report() -> dict[str, Any]:
         "verdicts": len(verdicts),
         "crashes": crashes,
         "false_refusal_rate": fr_rate,
+        "refusal_rate": rate(len(refusals), len(verdicts)),
         "false_refusals": fr,
         "confirmed_refusals": [r for r in refusals if r["verdict"] == "confirmed"],
         "encoding_refusals": len(encoding),
+        "ragged_refusals": len(ragged),
         "tier2_by_detector": tier2,
         "detection": pathology,
         "targets": {
@@ -139,7 +143,8 @@ def render_md(rep: dict[str, Any]) -> str:
         f"- Files with a verdict: {rep['verdicts']}.",
         f"- False refusals: {_pct(rep['false_refusal_rate'])}. Target 0 with upper bound at most 0.25%: {yes[t['zero_false_refusals_upper_le_0_25pct']]}.",
         f"- Crashes (no verdict): {len(rep['crashes'])}. Target 0: {yes[t['zero_crashes']]}.",
-        f"- Confirmed refusals: {len(rep['confirmed_refusals'])}, of which {rep['encoding_refusals']} are input that is not UTF-8 (refused because it could not be audited).",
+        f"- Confirmed refusals: {len(rep['confirmed_refusals'])}, of which {rep['encoding_refusals']} are input that is not UTF-8 (refused because it could not be audited). Files refused for rows with extra fields: {rep['ragged_refusals']}.",
+        f"- All `TIER_3` refusals, confirmed or not: {_pct(rep['refusal_rate'])}.",
         f"- `TIER_2` flags by finding: {', '.join(f'{k} {v}' for k, v in sorted(rep['tier2_by_detector'].items())) or 'none'}.",
         "",
     ]

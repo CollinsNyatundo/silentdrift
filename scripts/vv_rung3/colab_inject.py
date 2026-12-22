@@ -20,6 +20,7 @@ import base64
 import datetime
 import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -40,6 +41,7 @@ BACKGROUND_CELLS = 2_000_000
 BATCH = 6
 MIN_ROWS = 50
 WORK = Path(tempfile.gettempdir()) / "sd_rung3a"
+TIMEOUT_S = 600
 
 WORKER = r'''
 import contextlib, io, json, sys, time
@@ -221,7 +223,9 @@ def raw_check(path: Path, fmt: str) -> dict[str, Any]:
     except UnicodeDecodeError:
         text = data.decode("utf-8", errors="replace")
         not_utf8 = True
-    rows = list(csv.reader(text.splitlines()))
+    # Only real line ends split rows: str.splitlines() would also split on form feeds and U+2028.
+    csv.field_size_limit(2**31 - 1)
+    rows = list(csv.reader(io.StringIO(text, newline="")))
     while rows and all(c.strip() == "" for c in rows[-1]):
         rows.pop()
     header = [c.strip().lower() for c in rows[0]] if rows else []
@@ -276,13 +280,32 @@ def install(sha: str, target: Path) -> None:
 
 
 def run_version(target: Path, jobs: dict[str, str], tag: str) -> dict[str, Any]:
+    """Run a batch in one worker. If it dies or hangs, run each file alone, 600 s each."""
+    try:
+        return _run_worker(target, jobs, tag, TIMEOUT_S * 2)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+        pass
+    merged: dict[str, Any] = {"version": None, "results": {}}
+    for key, path in jobs.items():
+        try:
+            one = _run_worker(target, {key: path}, tag, TIMEOUT_S)
+            merged["version"] = one["version"]
+            merged["results"].update(one["results"])
+        except subprocess.TimeoutExpired:
+            merged["results"][key] = {"outcome": "timeout", "detail": f"over {TIMEOUT_S} s"}
+        except subprocess.CalledProcessError as exc:
+            merged["results"][key] = {"outcome": "crash", "detail": f"worker exit {exc.returncode}"}
+    return merged
+
+
+def _run_worker(target: Path, jobs: dict[str, str], tag: str, timeout: float) -> dict[str, Any]:
     jobs_file = WORK / f"jobs_{tag}.json"
     out_file = WORK / f"out_{tag}.json"
     jobs_file.write_text(json.dumps(jobs))
     worker = WORK / "worker.py"
     worker.write_text(WORKER)
     env = {**os.environ, "PYTHONPATH": str(target)}
-    subprocess.run([sys.executable, str(worker), str(jobs_file), str(out_file)], env=env, check=True)
+    subprocess.run([sys.executable, str(worker), str(jobs_file), str(out_file)], env=env, check=True, timeout=timeout)
     return dict(json.loads(out_file.read_text()))
 
 
@@ -323,7 +346,10 @@ def main(argv: list[str]) -> int:
         jobs = {f"{i}:{name}": v["path"] for i, p in enumerate(prepared) for name, v in p["jobs"].items()}
         res_before = run_version(sd_before, jobs, "before")
         res_after = run_version(sd_after, jobs, "after")
-        versions = {"before_version": res_before["version"], "after_version": res_after["version"]}
+        versions = {
+            "before_version": res_before["version"] or versions.get("before_version", ""),
+            "after_version": res_after["version"] or versions.get("after_version", ""),
+        }
         for i, p in enumerate(prepared):
             variants = {}
             for name, v in p.pop("jobs").items():
