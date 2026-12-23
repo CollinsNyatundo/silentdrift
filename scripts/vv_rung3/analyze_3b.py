@@ -79,7 +79,8 @@ def build_report(results: Path = R3 / "results") -> dict[str, Any]:
         if res["tier"] == "TIER_2_PROBABILISTIC":
             for name, _c, _s in res.get("fired", []):
                 tier2[name] = tier2.get(name, 0) + 1
-    encoding = [r for r in refusals if any(x[0] == "input_unreadable" and x[1] == "INPUT_CONFIG" for x in r["fired"])]
+    config = [r for r in refusals if any(x[0] == "input_unreadable" and x[1] == "INPUT_CONFIG" for x in r["fired"])]
+    encoding = [r for r in config if r["raw_check"].get("not_utf8")]
 
     ragged = [r for r in refusals if any(x[0] == "input_unreadable" and x[1] == "STRUCTURAL_HARD" for x in r["fired"])]
 
@@ -113,6 +114,7 @@ def build_report(results: Path = R3 / "results") -> dict[str, Any]:
         "false_refusals": fr,
         "confirmed_refusals": [r for r in refusals if r["verdict"] == "confirmed"],
         "encoding_refusals": len(encoding),
+        "delimiter_refusals": len(config) - len(encoding),
         "ragged_refusals": len(ragged),
         "tier2_by_detector": tier2,
         "detection": pathology,
@@ -146,7 +148,7 @@ def render_md(rep: dict[str, Any]) -> str:
         f"- Files with a verdict: {rep['verdicts']}.",
         f"- False refusals: {_pct(rep['false_refusal_rate'])}. Target 0 with upper bound at most 0.25%: {yes[t['zero_false_refusals_upper_le_0_25pct']]}.",
         f"- Crashes (no verdict): {len(rep['crashes'])}. Target 0: {yes[t['zero_crashes']]}.",
-        f"- Confirmed refusals: {len(rep['confirmed_refusals'])}, of which {rep['encoding_refusals']} are input that is not UTF-8 (refused because it could not be audited). Files refused for rows with extra fields: {rep['ragged_refusals']}.",
+        f"- Confirmed refusals: {len(rep['confirmed_refusals'])}, of which {rep['encoding_refusals']} are input that is not UTF-8 (refused because it could not be audited). Files refused for rows with extra fields or broken quoting: {rep['ragged_refusals']}; for using another delimiter than the comma tried: {rep['delimiter_refusals']}.",
         f"- All `TIER_3` refusals, confirmed or not: {_pct(rep['refusal_rate'])}.",
         f"- `TIER_2` flags by finding: {', '.join(f'{k} {v}' for k, v in sorted(rep['tier2_by_detector'].items())) or 'none'}.",
         "",
@@ -174,18 +176,22 @@ def render_md(rep: dict[str, Any]) -> str:
     return "\n".join(L) + "\n"
 
 
+def render_replay_md(rep: dict[str, Any]) -> str:
+    head, rest = render_md(rep).split("\n", 1)
+    return (
+        head.replace("fresh held-out evaluation", "in-sample replay")
+        + "\n\n**In-sample.** The fixes were made from these files, so this shows what they do on the known "
+        "cases. It is not an accuracy result; the held-out result is `rung3b-report.md`.\n"
+        + rest.replace("fresh backgrounds", "the same backgrounds")
+    )
+
+
 def main(argv: list[str]) -> int:
     replay = "replay" in argv[1:]
     rep = build_report(R3 / "replay" if replay else R3 / "results")
     md, out_json, out_md = render_md(rep), R3 / "report.json", REPORT_MD
     if replay:
-        head, rest = md.split("\n", 1)
-        md = (
-            head.replace("fresh held-out evaluation", "in-sample replay")
-            + "\n\n**In-sample.** The fixes were made from these files, so this shows what they do on the known "
-            "cases. It is not an accuracy result; the held-out result is `rung3b-report.md`.\n"
-            + rest.replace("fresh backgrounds", "the same backgrounds")
-        )
+        md = render_replay_md(rep)
         out_json, out_md = R3 / "replay" / "report.json", ROOT / "docs" / "validation" / "rung3b-replay-report.md"
     out_json.write_text(json.dumps(rep, indent=1) + "\n", encoding="utf-8")
     out_md.write_text(md, encoding="utf-8")

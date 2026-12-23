@@ -11,8 +11,24 @@ import gzip
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+REDACTED = "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
+
+
+def redact(record: dict[str, Any]) -> dict[str, Any]:
+    """Remove cell text that parser errors quote: some published files hold data about people."""
+    for variant in (record.get("variants") or {}).values():
+        for side in ("before", "after"):
+            res = variant.get(side)
+            if res and "not properly escaped" in (res.get("detail") or ""):
+                res["detail"] = REDACTED
+    if "not properly escaped" in (record.get("background") or ""):
+        record["background"] = f"no_background: {REDACTED}"
+    return record
 
 
 def main(argv: list[str]) -> int:
@@ -22,7 +38,7 @@ def main(argv: list[str]) -> int:
         line = line.strip()
         if line.startswith("FILE "):
             try:
-                files.append(json.loads(gzip.decompress(base64.b64decode(line[5:]))))
+                files.append(redact(json.loads(gzip.decompress(base64.b64decode(line[5:])))))
             except Exception:  # noqa: BLE001 - a line cut by the Colab CLI is skipped and counted
                 header["undecodable_lines"] = header.get("undecodable_lines", 0) + 1
         elif line.startswith("HEADER "):

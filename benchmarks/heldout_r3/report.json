@@ -78,7 +78,7 @@
    "source": "datagovuk",
    "source_id": "cced02e2-c994-444e-946f-ff3ddc6f7d84",
    "outcome": "read_error",
-   "detail": "ile\n\nField `\"Text to be corrected in the original notice:\n\n        Place of text to be modified: After \\\"The MCA wishes to purchase...\\\"  AND after \\\"...intrinsically safe...\\\"\n\n        Instead of: \\\"...3...\\\"  AND \\\"...for operation in potentially hazardous atmospheres` is not properly escaped.```\n"
+   "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
   },
   {
    "source": "datagovau",
@@ -132,13 +132,13 @@
    "source": "hdx",
    "source_id": "63253092-86f3-44d6-b730-94dcf41e8503",
    "outcome": "read_error",
-   "detail": "44 5.14518,26.99916 5.14991,27.00024 5.15537,27.0025492 5.1583992,27.0029998 5.1606538,27.0019698 5.16418,27.0005053 5.1669849,26.9996363 5.1684007,26.9996899 5.1700302,26.9991299 5.1715914)))\"\tmultipolygons\t3.2946861\t27.6885447\tHaut-Uele\tCD-HU\tAfrica/Lubumbashi\tQ751632` is not properly escaped.```\n"
+   "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
   },
   {
    "source": "hdx",
    "source_id": "f4f30105-6aa0-4165-a2f1-d208db6d9a54",
    "outcome": "read_error",
-   "detail": "\"Hadithi\",1,1,\"Divide\",1,1,1,\"KIAMBU\"\r\n\"KE15\",212,\"Githunguri\",451019,2,\"Central\",451,\"IKINU\",2.1e+11,\"IKINU\",\"NGEMWA\",158,\"MAGOTO\",\"Rural\",19,51,\"Mother\",\"Male\",40,3,1,2,\"Local Language\",3,3,6,\"Iron sheet\",\"Electricity\",1,5,3,1,0,1,1,1,0,1,0,0,0,0,0,1,0,0,\"KAMEME\",\"PM2` is not properly escaped.```\n"
+   "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
   },
   {
    "source": "qld",
@@ -156,7 +156,7 @@
    "source": "datagovie",
    "source_id": "67a8e311-db8d-4b39-81ed-5afa7cbadad5",
    "outcome": "read_error",
-   "detail": " `infer_schema_length=10000`),\n- specifying correct dtype with the `schema_overrides` argument\n- setting `ignore_errors` to `True`,\n- adding `\"\"Maryville\"\" The Batteries` to the `null_values` list.\n\nOriginal error: ```invalid csv file\n\nField `\"\"Maryville\"\" The Batteries` is not properly escaped.```\n"
+   "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
   }
  ],
  "false_refusal_rate": {
@@ -10783,6 +10783,7 @@
   }
  ],
  "encoding_refusals": 332,
+ "delimiter_refusals": 0,
  "ragged_refusals": 48,
  "tier2_by_detector": {
   "float32_quantization": 16,

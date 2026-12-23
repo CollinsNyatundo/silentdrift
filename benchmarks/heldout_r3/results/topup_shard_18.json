@@ -610,12 +610,12 @@
      "before": {
       "outcome": "read_error",
       "exit_code": 1,
-      "detail": " `infer_schema_length=10000`),\n- specifying correct dtype with the `schema_overrides` argument\n- setting `ignore_errors` to `True`,\n- adding `\"\"Maryville\"\" The Batteries` to the `null_values` list.\n\nOriginal error: ```invalid csv file\n\nField `\"\"Maryville\"\" The Batteries` is not properly escaped.```\n"
+      "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
      },
      "after": {
       "outcome": "read_error",
       "exit_code": 1,
-      "detail": " `infer_schema_length=10000`),\n- specifying correct dtype with the `schema_overrides` argument\n- setting `ignore_errors` to `True`,\n- adding `\"\"Maryville\"\" The Batteries` to the `null_values` list.\n\nOriginal error: ```invalid csv file\n\nField `\"\"Maryville\"\" The Batteries` is not properly escaped.```\n"
+      "detail": "CSV/Parquet parse error: a field is not properly escaped (cell text removed)"
      }
     }
    },
