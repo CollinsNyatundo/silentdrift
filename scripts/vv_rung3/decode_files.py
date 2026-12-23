@@ -1,6 +1,6 @@
 """Decode a rung-3a Colab log into benchmarks/heldout/rung3a/shard_NN.json.
 
-Usage: python decode_files.py <log file> <shard index> <shard count> <before sha> <after sha> <run label: run1 | run2 | run3 | r3b | r3btop>
+Usage: python decode_files.py <log file> <shard index> <shard count> <before sha> <after sha> <run label: run1 | run2 | run3 | run4 | r3b | r3btop | rp | rptop>
 Keeps every `FILE` line, so a run cut short still contributes the files it finished.
 """
 
@@ -40,8 +40,13 @@ def main(argv: list[str]) -> int:
         "undecodable_lines": header.get("undecodable_lines", 0),
         "files": files,
     }
-    base = ROOT / "benchmarks" / "heldout_r3" / "results" if run.startswith("r3b") else ROOT / "benchmarks" / "heldout" / "rung3a" / run
-    prefix = "topup_" if run == "r3btop" else ""
+    if run.startswith("r3b"):
+        base = ROOT / "benchmarks" / "heldout_r3" / "results"
+    elif run.startswith("rp"):  # in-sample replay after the fixes; never mixed with the held-out results
+        base = ROOT / "benchmarks" / "heldout_r3" / "replay"
+    else:
+        base = ROOT / "benchmarks" / "heldout" / "rung3a" / run
+    prefix = "topup_" if run.endswith("top") else ""
     dest = base / f"{prefix}shard_{shard:02d}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")

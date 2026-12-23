@@ -2,6 +2,8 @@
 
 Reads benchmarks/heldout_r3/results/shard_*.json (decoded Colab output) and writes
 benchmarks/heldout_r3/report.json and docs/validation/rung3b-report.md.
+With the argument `replay` it reads benchmarks/heldout_r3/replay/ instead (the same files after the
+fixes, in-sample) and writes replay/report.json and docs/validation/rung3b-replay-report.md.
 Rules: docs/validation/rung3b-protocol.md (adjudication, NaN-row rule, targets, amendments).
 """
 
@@ -51,8 +53,8 @@ def adjudicate(res: dict[str, Any], chk: dict[str, Any]) -> str:
     return "confirmed" if fired and all(confirmed(f, chk) for f in fired) else "false_refusal"
 
 
-def build_report() -> dict[str, Any]:
-    shards = [json.loads(p.read_text(encoding="utf-8")) for p in sorted((R3 / "results").glob("*shard_*.json"))]
+def build_report(results: Path = R3 / "results") -> dict[str, Any]:
+    shards = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(results.glob("*shard_*.json"))]
     files = [f for s in shards for f in s["files"]]
     manifests = [json.loads((R3 / n).read_text(encoding="utf-8")) for n in ("manifest.json", "manifest_topup.json")]
     frozen = [r for m in manifests for r in m["files"] if r.get("frozen") and r["format"] != "zip"]
@@ -172,13 +174,24 @@ def render_md(rep: dict[str, Any]) -> str:
     return "\n".join(L) + "\n"
 
 
-def main() -> int:
-    rep = build_report()
-    (R3 / "report.json").write_text(json.dumps(rep, indent=1) + "\n", encoding="utf-8")
-    REPORT_MD.write_text(render_md(rep), encoding="utf-8")
+def main(argv: list[str]) -> int:
+    replay = "replay" in argv[1:]
+    rep = build_report(R3 / "replay" if replay else R3 / "results")
+    md, out_json, out_md = render_md(rep), R3 / "report.json", REPORT_MD
+    if replay:
+        head, rest = md.split("\n", 1)
+        md = (
+            head.replace("fresh held-out evaluation", "in-sample replay")
+            + "\n\n**In-sample.** The fixes were made from these files, so this shows what they do on the known "
+            "cases. It is not an accuracy result; the held-out result is `rung3b-report.md`.\n"
+            + rest.replace("fresh backgrounds", "the same backgrounds")
+        )
+        out_json, out_md = R3 / "replay" / "report.json", ROOT / "docs" / "validation" / "rung3b-replay-report.md"
+    out_json.write_text(json.dumps(rep, indent=1) + "\n", encoding="utf-8")
+    out_md.write_text(md, encoding="utf-8")
     print(json.dumps({"verdicts": rep["verdicts"], "false_refusals": rep["false_refusal_rate"], "crashes": len(rep["crashes"]), "targets": rep["targets"]}))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))
