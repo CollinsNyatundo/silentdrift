@@ -1,0 +1,5409 @@
+{
+ "before_sha": "4873256",
+ "after_sha": "6de715fe6cbcd89d22d6cd719d65752ff92247fa",
+ "before_version": "2.7.0",
+ "after_version": "2.8.0",
+ "manifest_sha256": "8112d65e60c932c3140a95d368b73d461968466adc77af77b6081b6138a61d8a",
+ "shard": 0,
+ "shards": 20,
+ "complete": true,
+ "undecodable_lines": 0,
+ "files": [
+  {
+   "source": "datagovau",
+   "source_id": "00195f29-abe4-4be2-9e71-a66d96c9c911",
+   "sha256": "5eb7fc45c6a997333b387fcc042fb27fa513efdbbde39334b160b6109239e181",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.058
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.037
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.023
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    },
+    "p2": {
+     "column": "OBJECTID",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.031
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.032
+     }
+    },
+    "p3": {
+     "column": "Shape__Area",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.035
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 270,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 272,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ],
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.033
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 272,
+      "id_col": null,
+      "date_col": "created_date_UTC",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ],
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "0a52e6c1-bc0b-48af-8b45-d791a6d8e289",
+   "sha256": "0117120f121027f974e6da437ee2807907abcd2278d3e97a8390221299ebd74c",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.016
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "13a421bb-d500-45fc-8603-c9c6a6132dfe",
+   "sha256": "b9bc5672db3f78bade6dde1c72db965a2e1438ab0d211c43f488b7f322d99067",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.025
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.024
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.025
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.023
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "213b99e7-cce9-44fd-ac73-21517c37735e",
+   "sha256": "21bb04c587cdc5115c3327f2ea083a8dabf36fe2d67cf5ed27fb7a5476640202",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 30,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.024
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 30,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.022
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 30,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.024
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 30,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 32,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.022
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 32,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.022
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "2d04a602-8079-4932-94ea-85bb219d871c",
+   "sha256": "d0527a56a23837687512f22bbc739c9c0cdeb66aa656f3e06b3e0c92d9feaaf7",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [],
+      "elapsed_s": 0.019
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [],
+      "elapsed_s": 0.018
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 29,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 29,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "lon",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.02
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "387ef7bc-41f4-4927-8b2d-146bc03e9dc2",
+   "sha256": "d1cbd44df959f5d5fc53c2e5c6c2a20c1906476bef56b714c81cee23a8f18662",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.012
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.012
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "48bb987b-85bd-4616-bb77-d51ae42f752b",
+   "sha256": "6f9c5625b6b96cec7931527d53c9e54016da2acd5e05bec33ed6d0b179774aef",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 27,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.014
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 29,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 29,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "519a8d91-aca1-4e39-86f3-daf97c45e5b9",
+   "sha256": "674cb7bba41b31ea6ab16df78b010acd92a95b7a37decff32a686bd3581c2a38",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     }
+    },
+    "p3": {
+     "column": "longitude",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 81,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 83,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 83,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "5f4acd24-6882-428b-9d8d-332e71166912",
+   "sha256": "44d2a141e908f02b693391ed6c351f2850621089b6aa09673d084ea31f01c163",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 56047,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.152
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 56047,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.139
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.118
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.117
+     }
+    },
+    "p2": {
+     "column": "OBJECTID",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.133
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.119
+     }
+    },
+    "p3": {
+     "column": "Shape__Length",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.118
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.114
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 50239,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.12
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 50239,
+      "id_col": null,
+      "date_col": "created_date",
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.121
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "6af5bc4d-1578-4d92-bfab-07ff9bac1cc7",
+   "sha256": "991a9d3da1f01200047205b4c106f0ead4014de3bb731f7a24a27ba46b1ee3a7",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [],
+      "elapsed_s": 0.046
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [],
+      "elapsed_s": 0.05
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [],
+      "elapsed_s": 0.044
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [],
+      "elapsed_s": 0.046
+     }
+    },
+    "p2": {
+     "column": "unit_id",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": "unit_id",
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "ddmmyy_key_wipe",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.049
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": "unit_id",
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "ddmmyy_key_wipe",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.04
+     }
+    },
+    "p3": {
+     "column": "All hour trimmed mean download speed",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.047
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 1803,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.048
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1811,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.051
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1811,
+      "id_col": "unit_id",
+      "date_col": null,
+      "price_col": "All hour trimmed mean download speed",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.05
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "75ace67b-8555-4bd0-9aea-0504a9feb93d",
+   "sha256": "02aaa630eb6ec03f4c1bf59130083c2c9a287111f62d0f2022e0ee4f0562d7bc",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 19,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.012
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 19,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.012
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 19,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.012
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 19,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.013
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 21,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.012
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 21,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.014
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "7e39bb17-906e-4e89-bdf4-cc72023b332e",
+   "sha256": "7f3e8a141379ebbe3b2d6842a4f62e87990fd7013eb5e9fcbd1df65d409724af",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 13
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: found more fields than defined in 'Schema'\n\nConsider setting 'truncate_ragged_lines=True'.\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.022
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "86a948e2-c999-4b1f-845c-c3f816f91785",
+   "sha256": "a3042c4f364721a43fc155851154bc812678dcf7141c9020b2ca83c79809f0c6",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 1,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     },
+     "after": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     },
+     "after": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     },
+     "after": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "903b6ce4-9f70-416e-a6f2-c96954e119e2",
+   "sha256": "e5f53f1d12d7ad8c4cecd62970abcc405bb4f1e6f0d3a6b0ab510eca7eaaa049",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Amount spent annually on interpreters engaged by agencies",
+      "fired": [],
+      "elapsed_s": 0.017
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Amount spent annually on interpreters engaged by agencies",
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Amount spent annually on interpreters engaged by agencies",
+      "fired": [],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Amount spent annually on interpreters engaged by agencies",
+      "fired": [],
+      "elapsed_s": 0.013
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "994c6866-4118-4661-a11b-b924f906acda",
+   "sha256": "b80eab0b6093ac08cb912fb07c3cc0b86abf8342f6e1ab392561db5d9bdb19d4",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 61491,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.248
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 61491,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.364
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.19
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 50000,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.299
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 50239,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.197
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 50239,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.312
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "a74ce809-9054-4a8d-b064-ba8948a2945b",
+   "sha256": "b60a182794bcb9dd8eb777c5f507054e77982e553245c1c3f8a60ad733bea005",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 28,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 28,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.026
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 28,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 28,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.026
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 30,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ],
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.022
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 30,
+      "id_col": null,
+      "date_col": "grn_start",
+      "price_col": "Shape__Area",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ],
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "b35c31c5-6499-44b1-bfd3-c22f7d56b01e",
+   "sha256": "234049d88896de7a9af1b7854a068773a7c4e4048ea332be5786c722fe2f86a4",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 17,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 17,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.019
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "bfc925e2-7710-4618-9bf6-1e2503cd036d",
+   "sha256": "d0b7ac85bfcd1654160925cd0745f4721c32fcb778d126073c5f60ae9206d312",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.011
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.015
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.011
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "cca70cd8-de70-4c89-aa9a-b087d73fc0de",
+   "sha256": "a748e5b7e7f1e647d44b5b82487fb64ac68406518177fdc4575d206915cdd7b2",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 36158,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [],
+      "elapsed_s": 0.066
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 36158,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [],
+      "elapsed_s": 0.045
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36159,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.054
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36159,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.035
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36331,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.057
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36331,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "TOTAL1",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.036
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "d422f8be-765d-4955-bbdc-69b5426c5493",
+   "sha256": "6ef644ee0e92b4b7e764361d709d65de744c765b2ffd1b017aa91d8ad9bfd3d4",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 260,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 260,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 260,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 260,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 262,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 262,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "dd0f6c58-cd00-47b1-827d-5100b434c74f",
+   "sha256": "e733c289a215548cfd3b5cf8cd7102b29b33c1e77d49c6743c2755de825874e5",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 422,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 422,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.014
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 422,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 422,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.014
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 424,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.018
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 424,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "e9933915-9e8e-42f8-ba76-64f60a0c1f18",
+   "sha256": "a96ea3cc8ff28fff8239d75e5a2c2886e39037af540da3f96dc9d0c28b677a8b",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 4,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 815,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 815,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.023
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 815,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 815,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.022
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 817,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 817,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.022
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "f3e8bf66-fdf8-4cfb-a470-4570aced36ec",
+   "sha256": "5d016da99ed97e0bbbbb94f108d218e883215641895ae229be5f6dcf82234a98",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 6821,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.104
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 6821,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.065
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 6821,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.097
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 6821,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.074
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 6852,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.093
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 6852,
+      "id_col": "Item ID",
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.06
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovau",
+   "source_id": "fa8de48b-b5e5-435d-ac0f-eade01f06a7b",
+   "sha256": "eacc654539bb5923706e649f00a9bc61ef9a8acfecdb504a930c3998cb1fbe69",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.021
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.024
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "040a8de0-55ba-464a-96f4-e7f5f974f155",
+   "sha256": "d06ff208be42a5ab3f4b9df156d044e6f168d35d86856da890f7330dfa6fc6df",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 86,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.024
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 86,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.023
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 86,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.018
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 86,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.017
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 88,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.018
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 88,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.019
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "124ea49f-31e1-402c-ace1-cb08bff896f0",
+   "sha256": "8234542af639f083451f45d915ab3c3ab1a877848a009196be70568b40656339",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.019
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.018
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    },
+    "p1": {
+     "column": "_duplicated_0",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 71,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 73,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.019
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 73,
+      "id_col": null,
+      "date_col": "_duplicated_0",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.017
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "24042d8a-03c1-48d6-9150-31cb22b179e9",
+   "sha256": "47c32578f94e593c0944583e171c9d40b4c88565795e4607dd9d039f4edbd9cd",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.01
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     },
+     "after": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: Malformed CSV: unclosed quote in CSV header row.\n"
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "2d231a46-1821-4db3-b0d2-3906a3140cd8",
+   "sha256": "451fb8c00430abbe50408d9dfb58a8ae3d1368ef375ed9f6d8697f107c20f67f",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 2,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.009
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "40233a13-d90f-49df-9bab-5d627edec0c0",
+   "sha256": "471c524d571f360ccb3731ebf4ba6eb3a972d90d844ea4844a4772400ed8073f",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.401
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.4
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.361
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.378
+     }
+    },
+    "p1": {
+     "column": "publishedDate",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.378
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.48
+     }
+    },
+    "p3": {
+     "column": "version",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.353
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 398,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [],
+      "elapsed_s": 0.626
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 400,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.366
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 400,
+      "id_col": null,
+      "date_col": "publishedDate",
+      "price_col": "releases/0/planning/budget/budgetBreakdown/0/amount/amount",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.642
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "4d461dc7-5c30-426e-8590-6b8c1b6073b7",
+   "sha256": "2a9ff434a0e2b177b763bd267254d2b3fdce2f9141b5cba2bf0c4a4ae9d03d81",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 1,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "585fe426-943b-401b-aa67-7b01298f6732",
+   "sha256": "a66bbdce8b5cf536fa649f154b4116ad300c1850766eec356bedcca1217de81f",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.059
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.059
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.048
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.046
+     }
+    },
+    "p3": {
+     "column": "Latitude",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.043
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2466,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.043
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 2477,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.044
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 2477,
+      "id_col": null,
+      "date_col": "StartDate",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.045
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "60be0cb5-ae1b-452d-8027-f4f5fd133ad8",
+   "sha256": "d27bce63f58f45bb586d27fb495dec5c367152de717d89bf489eafb770010871",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10788,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [],
+      "elapsed_s": 0.028
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10788,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [],
+      "elapsed_s": 0.029
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10788,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10788,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [],
+      "elapsed_s": 0.027
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 10839,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.026
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 10839,
+      "id_col": null,
+      "date_col": "date",
+      "price_col": "mean/sum",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.027
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "6bcc57de-052f-47a3-910a-83614406aacf",
+   "sha256": "e9947642ec0d23d509d2ea7a1b88dc4d14ab05a33993fae4ba8fb196628970fa",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 88,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 88,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [],
+      "elapsed_s": 0.015
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 88,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [],
+      "elapsed_s": 0.014
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 88,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [],
+      "elapsed_s": 0.018
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 90,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.014
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 90,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": "Amount",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "78dbe713-93c1-45b2-84bc-eb5bf76afa1e",
+   "sha256": "8193157b91219fb8d244b489f122aa79173cd51dfda2a47ff958299584d9aa81",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 2,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.01
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "8186520e-6c90-4859-9542-e16b53808861",
+   "sha256": "81d4eb35a235c68dab1a1078cfa5be1ab2196ca6d53d702ed5dc2f05f320c477",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.007
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.008
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.008
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.008
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "8ec49ee6-4823-428e-b22a-f232ca85a7cb",
+   "sha256": "9da97665f25135bff28fd3839e0f91ea92066416efc37f5229561694362fcb95",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Cost of in-year NCPRP for delegated grades only (\ufffd)",
+      "fired": [],
+      "elapsed_s": 0.031
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Cost of in-year NCPRP for delegated grades only (\ufffd)",
+      "fired": [],
+      "elapsed_s": 0.032
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Cost of in-year NCPRP for delegated grades only (\ufffd)",
+      "fired": [],
+      "elapsed_s": 0.041
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 2,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Cost of in-year NCPRP for delegated grades only (\ufffd)",
+      "fired": [],
+      "elapsed_s": 0.03
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "9bb5f679-8079-4ab5-a3c6-1c55d5915588",
+   "sha256": "e0c6d3f9e86209b9fc2f5ea6f5ac27a258045510a9a88b5f0c69c01fc8347d49",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 61,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [],
+      "elapsed_s": 0.022
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 61,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [],
+      "elapsed_s": 0.022
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 61,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 61,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [],
+      "elapsed_s": 0.016
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 63,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 63,
+      "id_col": null,
+      "date_col": "Date of departure",
+      "price_col": "Base Sales including Tax",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.016
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "ad4eaa77-fa9a-492f-b38c-2fd3b933acae",
+   "sha256": "bf2e61366e4729a0139bc8576415023a6e878f39115056992bd4fa6c1b034ae2",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 6,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.012
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 38,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 38,
+      "id_col": null,
+      "date_col": "Date",
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "bbf2e3a2-ae73-463b-bce2-90c226bcc10d",
+   "sha256": "8f6368d228868070cae3904d704f80024252cf25768be83b9a48883c4f0133f8",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.048
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.035
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.034
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.034
+     }
+    },
+    "p2": {
+     "column": "OBJECTID",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.041
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.033
+     }
+    },
+    "p3": {
+     "column": "X",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.04
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1127,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [],
+      "elapsed_s": 0.034
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1132,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.033
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1132,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "X",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.04
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "caf7d07b-568c-4eba-9f42-9d3c2d1ccb2e",
+   "sha256": "19adacc803c0e15fbe90bfefcb92539752681e89f9468d061eabfd4e754bd706",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.02
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "d3376c43-bb1f-424a-af87-a8a2bb762d27",
+   "sha256": "31598439f14fa41c829db320a89c2560d2ad08d931a09f4befc7d0fd619f69f2",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1289,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1289,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.023
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1289,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 1289,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.021
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1294,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 1294,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.02
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "e1c26d62-1ec7-435c-8697-0ec4fd88cd59",
+   "sha256": "6a9a2fadde5d38023cc88d97ce04c3e52781d6f5332c79c72bdb89318fab6cc1",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [],
+      "elapsed_s": 0.028
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [],
+      "elapsed_s": 0.029
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [],
+      "elapsed_s": 0.032
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [],
+      "elapsed_s": 0.03
+     }
+    },
+    "p2": {
+     "column": "SiteReference",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "ddmmyy_key_wipe",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.026
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "ddmmyy_key_wipe",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.026
+     }
+    },
+    "p3": {
+     "column": "Hectares",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 83,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 85,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.029
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 85,
+      "id_col": "SiteReference",
+      "date_col": null,
+      "price_col": "Hectares",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.029
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "eebc1966-d5ad-4db1-8f84-854313f64868",
+   "sha256": "33a8fec7b6f4d03c76f0a21b4f2c61d58ba1419e7163ca70229ba2bc07853844",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 42,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.037
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 42,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.043
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 42,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.032
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 42,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.031
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 44,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.039
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 44,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.032
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "f4cb2f16-13fe-4658-a23e-328723a2d7c9",
+   "sha256": "7378ca92586402eeba85b54623ff342fb1baada40c510baf17b9273e1b02eb1c",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.01
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "datagovuk",
+   "source_id": "ffd23290-76d1-4a43-a287-5d3df6635f72",
+   "sha256": "235d094cf96ad337691970878ff5ced70bc1426d0ed70249aadbc9939abfac93",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 24,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.018
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 24,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 24,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 24,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 26,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.018
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 26,
+      "id_col": "id",
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.018
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "144f24d9-b00a-429c-b074-c076a991a44e",
+   "sha256": "f61536c9975e9ffcaca63a5ba8e841a5fdc01fc6e01166bcb52c56523aebd4eb",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.03
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.031
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.027
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.029
+     }
+    },
+    "p2": {
+     "column": "HS10-SH10",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": "HS10-SH10",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.03
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 10667,
+      "id_col": null,
+      "date_col": "HS10-SH10",
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.043
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 10717,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.029
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 10717,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.028
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "29d5203d-9b62-40d9-c5da-338970aef25a",
+   "sha256": "53bee82e474cf3dc06f041cfc7da1cd2b84ec3caafe584416bc4a6c64cbd4ece",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 2,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 36,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.014
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 38,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 38,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.017
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "40cab1d6-2c7c-4ddc-b38a-71bf9e6f88bc",
+   "sha256": "91fc9b39c09a20842bdbe883736e1eeab0a424e2a295bb7babd560e73644801d",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.024
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.023
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.023
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.022
+     }
+    },
+    "p3": {
+     "column": "investissement",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.022
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 182,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [],
+      "elapsed_s": 0.025
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 184,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.026
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 184,
+      "id_col": null,
+      "date_col": "date_jalon_expropriation",
+      "price_col": "investissement_total",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.023
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "5869dacb-1a91-482a-4c28-f496bf4ed0b4",
+   "sha256": "2262253f33b06d30a1b7379e287e62493b00139a931303975e10c51944c8f409",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.021
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.021
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.014
+     }
+    },
+    "p2": {
+     "column": "OBJECTID",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.014
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [],
+      "elapsed_s": 0.013
+     }
+    },
+    "p3": {
+     "column": "Shape__Length",
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.015
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_2_PROBABILISTIC",
+      "rows": 263,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "float32_quantization",
+        "FINANCIAL_PRECISION",
+        "HIGH"
+       ]
+      ],
+      "elapsed_s": 0.014
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 265,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.014
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 265,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Shape__Length",
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.013
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "7457ea2a-0249-43b6-9f1e-984608a77371",
+   "sha256": "3a155359e6260ba424a7930085b7d89e66e43c92353c34bacc7d08e7409abf8f",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.012
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "86d88f96-2a6f-435f-82cd-1c427f7641ff",
+   "sha256": "086bd5b0987ce903d70a8e0ec661167c9e069ddebf68497b35cf518bbef1c814",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.168
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "9d6299c8-8592-40d1-a75d-a3fd559b721a",
+   "sha256": "b6d199f7cc77598112b4a7462a87a7a4efe721bff181048b1d0f6d3d5dc4f5c8",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.008
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "b096bc7f-6892-45aa-8677-f6ef46ba7315",
+   "sha256": "2bc2c7680df7ba4361b55ceaa8cc91e6a62030aaa556edf1ab49a73c2ccde708",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.017
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 15,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 17,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.017
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 17,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.017
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "c22e29fd-cb94-4a62-b4cb-5079848dddc8",
+   "sha256": "7aee176a426100570d5cd5341cfcb95cd16f00c372f032a9664d359ef0861ed4",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 800,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.148
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 800,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.153
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 800,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.153
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 800,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.152
+     }
+    },
+    "p4": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 802,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.151
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 802,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "inline_headers_and_nulls",
+        "STRUCTURAL_HARD",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.161
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "da893eb8-e976-4092-86ef-2986105e7898",
+   "sha256": "a970dc05929aaef0ec62026d528d83b401d11c5cff11f7a10c75c78f85d0824d",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 2,
+    "not_utf8": true,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "no_background: ComputeError: invalid utf-8 sequence",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "read_error",
+      "exit_code": 1,
+      "detail": "CSV/Parquet parse error: invalid utf-8 sequence\n"
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_3_HARD_REFUSAL",
+      "rows": 0,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [
+       [
+        "input_unreadable",
+        "INPUT_CONFIG",
+        "CRITICAL"
+       ]
+      ],
+      "elapsed_s": 0.011
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "ea904072-2e58-4724-9024-a127b93171c6",
+   "sha256": "6066419f45da2243ddcd96160b07c3d47f083273f8ba422bded96d00b3093c77",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.02
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.016
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 3,
+      "id_col": null,
+      "date_col": null,
+      "price_col": null,
+      "fired": [],
+      "elapsed_s": 0.019
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  },
+  {
+   "source": "opencanada",
+   "source_id": "fce9ff4e-4e01-475f-968d-264bf6c1e59c",
+   "sha256": "c8578f6afed18720f1d078c9d7f1dadfc0c81a8647e916813cd29c9f1ace592b",
+   "format": "csv",
+   "raw_check": {
+    "header_equal_rows": 0,
+    "interior_missing_rows": 0,
+    "not_utf8": false,
+    "ragged_rows": 0
+   },
+   "outcome": "prepared",
+   "background": "ok",
+   "variants": {
+    "original": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 8,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Funding amount ($)",
+      "fired": [],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 8,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Funding amount ($)",
+      "fired": [],
+      "elapsed_s": 0.013
+     }
+    },
+    "background": {
+     "column": null,
+     "before": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 8,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Funding amount ($)",
+      "fired": [],
+      "elapsed_s": 0.013
+     },
+     "after": {
+      "outcome": "verdict",
+      "tier": "TIER_1_DETERMINISTIC",
+      "rows": 8,
+      "id_col": null,
+      "date_col": null,
+      "price_col": "Funding amount ($)",
+      "fired": [],
+      "elapsed_s": 0.012
+     }
+    }
+   },
+   "before_version": "2.7.0",
+   "after_version": "2.8.0"
+  }
+ ]
+}

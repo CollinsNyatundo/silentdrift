@@ -2,8 +2,8 @@
 
 Two input conventions must not be mistaken for corruption:
 
-* Whitespace-only lines after the last record (UCI's ``adult.data`` ends ``>50K\\n\\n``).
-  Only lines at the very end of the input are dropped. Blank rows between records are
+* Empty lines after the last record: whitespace only (UCI's ``adult.data`` ends
+  ``>50K\\n\\n``) or bare delimiters (``,,,,`` or ``"",""``, the padding spreadsheets export). Only lines at the very end of the input are dropped. Blank rows between records are
   still read, so ``inline_headers_and_nulls`` keeps refusing interior NULL bursts.
 * Files without a header row. ``has_header=False`` plus optional ``column_names`` reads
   them without treating the first record as column names.
@@ -18,28 +18,41 @@ import polars as pl
 NULL_VALUES = ["", "NULL", "null", "NaN"]
 
 
-def strip_trailing_blank_lines(payload: bytes) -> bytes:
-    """Drop whitespace-only lines after the last record, keeping one final line break.
+def records_end(payload: bytes, separator: bytes = b"") -> int:
+    """Offset just after the last record's line break; 0 when no line holds a record.
 
-    The input is left unchanged when its quote count is odd (malformed or truncated
-    quoting is reported by the parser, not hidden here) or when it has no blank tail.
-    Whitespace inside the last record, including a quoted multi-line field, is never
-    touched: only complete lines made of spaces, tabs and line breaks are removed.
+    Lines after it are empty: whitespace only or, if ``separator`` is given, delimiters with
+    nothing or an empty quoted string (``"",""``) between them. An input whose quote count is odd
+    is never cut: the parser reports malformed or truncated quoting.
     """
     if not payload or payload.count(b'"') % 2 != 0:
-        return payload
-    stripped = payload.rstrip(b" \t\r\n")
-    if not stripped:
-        return payload
+        return len(payload)
+    last = len(payload.rstrip(b" \t\r\n" + separator))
+    if last == 0:
+        return 0
     # The last record ends at the first line break after its last non-blank byte. Bytes
-    # between them (trailing spaces in the final value) belong to the record and stay.
-    last = len(stripped)
+    # between them (trailing spaces or empty fields in the last record) belong to the record and stay.
+    end = len(payload)
     breaks = [i for i in (payload.find(b"\n", last), payload.find(b"\r", last)) if i != -1]
-    if not breaks:
-        return payload
-    term = min(breaks)
-    term_end = term + 2 if payload[term : term + 2] == b"\r\n" else term + 1
-    return payload[:term_end]
+    if breaks:
+        term = min(breaks)
+        end = term + 2 if payload[term : term + 2] == b"\r\n" else term + 1
+    while separator and end > 0:
+        # The quotes so far are balanced, so a line with balanced quotes is not inside a field.
+        start = payload.rfind(b"\n", 0, end - 1) + 1
+        if any(cell.strip() not in (b"", b'""') for cell in payload[start:end].split(separator)):
+            break
+        end = start
+    return end
+
+
+def strip_trailing_blank_lines(payload: bytes, separator: bytes = b"") -> bytes:
+    """Drop empty lines after the last record (see ``records_end``), keeping one final line break.
+
+    Whitespace inside the last record, including a quoted multi-line field, is never touched.
+    An input with no record at all is left unchanged.
+    """
+    return payload[: records_end(payload, separator) or len(payload)]
 
 
 def validate_column_names(column_names: Sequence[str] | None, has_header: bool) -> list[str] | None:
@@ -78,7 +91,7 @@ def read_csv_strict(
 ) -> pl.DataFrame:
     """Read CSV bytes as strings (``infer_schema=False``) so no silent coercion hides defects."""
     names = validate_column_names(column_names, has_header)
-    data = strip_trailing_blank_lines(payload) if strip_trailing else payload
+    data = strip_trailing_blank_lines(payload, separator.encode()) if strip_trailing else payload
     df = pl.read_csv(
         data,
         separator=separator,

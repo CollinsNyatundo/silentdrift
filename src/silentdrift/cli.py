@@ -21,11 +21,13 @@ from silentdrift.csv_io import validate_column_names
 from silentdrift.firewall import (
     TIER_3_HARD_REFUSAL,
     ColumnMapping,
+    DetectorFinding,
     FirewallPolicy,
     SilentDriftFirewall,
     resolve_columns,
 )
 from silentdrift.lakehouse._streaming import (
+    LakehouseGateResult,
     MemoryBudgetExceededError,
     _iter_csv_byte_chunks,
     audit_files_streaming,
@@ -66,6 +68,20 @@ def _parse_storage_options(raw: str | None) -> dict[str, Any] | None:
     if not isinstance(loaded, dict):
         raise ValueError("--storage-options must decode to a JSON object.")
     return loaded
+
+
+def _explain_read_failure(target: Path | str, exc: BaseException, args: argparse.Namespace) -> DetectorFinding | None:
+    """Turn a parse failure of a local file into an ``input_unreadable`` finding, or None."""
+    if isinstance(exc, MemoryBudgetExceededError):
+        return None
+    from silentdrift.unreadable import classify_read_failure
+
+    return classify_read_failure(
+        target,
+        exc,
+        encoding=str(getattr(args, "encoding", "utf8") or "utf8"),
+        delimiter=str(getattr(args, "delimiter", ",") or ","),
+    )
 
 
 def _is_parquet_target(target: str) -> bool:
@@ -644,10 +660,12 @@ def _main(argv: list[str] | None = None) -> int:
                 print(f"Configuration error reading --ml-baseline: {exc}", file=sys.stderr)
                 return EXIT_RUNTIME_ERROR
 
+        unreadable: DetectorFinding | None = None
         if should_stream:
             budget_mb = int(args.max_memory_mb) if args.max_memory_mb is not None else 256
+            stream_res: LakehouseGateResult | None = None
             try:
-                gate_res = audit_files_streaming(
+                stream_res = audit_files_streaming(
                     [target_obj],
                     engine="polars",
                     table_uri=raw_target,
@@ -670,17 +688,21 @@ def _main(argv: list[str] | None = None) -> int:
                     has_header=not args.no_header,
                     column_names=column_names,
                 )
-            except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
-                print(f"Validation/streaming error: {exc}", file=sys.stderr)
-                return EXIT_RUNTIME_ERROR
-            receipt = gate_res.receipt
-            schema_hash = str(gate_res.metadata["schema_hash"])
-            out_dict = receipt.to_dict()
-            if "registry_findings" in gate_res.metadata:
-                out_dict["registry_findings"] = gate_res.metadata["registry_findings"]
-            if "ml_findings" in gate_res.metadata:
-                out_dict["ml_findings"] = gate_res.metadata["ml_findings"]
+            except (MemoryBudgetExceededError, ValueError, pl.exceptions.PolarsError) as exc:
+                unreadable = _explain_read_failure(target_obj, exc, args)
+                if unreadable is None:
+                    print(f"Validation/streaming error: {exc}", file=sys.stderr)
+                    return EXIT_RUNTIME_ERROR
+            if stream_res is not None:
+                receipt = stream_res.receipt
+                schema_hash = str(stream_res.metadata["schema_hash"])
+                out_dict = receipt.to_dict()
+                if "registry_findings" in stream_res.metadata:
+                    out_dict["registry_findings"] = stream_res.metadata["registry_findings"]
+                if "ml_findings" in stream_res.metadata:
+                    out_dict["ml_findings"] = stream_res.metadata["ml_findings"]
         else:
+            loaded = True
             try:
                 df = _load_dataset_frame(
                     target_obj,
@@ -692,82 +714,99 @@ def _main(argv: list[str] | None = None) -> int:
                     has_header=not args.no_header,
                     column_names=column_names,
                 )
-            except (MemoryBudgetExceededError, ValueError, pl.exceptions.ComputeError) as exc:
-                print(f"CSV/Parquet parse error: {exc}", file=sys.stderr)
-                return EXIT_RUNTIME_ERROR
-            schema_hash = compute_schema_hash(df)
-            fw = SilentDriftFirewall(
-                actor_key_prefix=actor_prefix,
-                column_mapping=mapping,
-            )
-            receipt = fw.evaluate_dataframe(
-                df,
+            except (MemoryBudgetExceededError, ValueError, pl.exceptions.PolarsError) as exc:
+                unreadable = _explain_read_failure(target_obj, exc, args)
+                if unreadable is None:
+                    print(f"CSV/Parquet parse error: {exc}", file=sys.stderr)
+                    return EXIT_RUNTIME_ERROR
+                loaded = False
+            if loaded:
+                schema_hash = compute_schema_hash(df)
+                fw = SilentDriftFirewall(
+                    actor_key_prefix=actor_prefix,
+                    column_mapping=mapping,
+                )
+                receipt = fw.evaluate_dataframe(
+                    df,
+                    dataset_name=dataset_label,
+                    content_sha256=file_sha,
+                    policy=policy,
+                    baseline=baseline,
+                    csv_header_inferred=not args.no_header and not _is_parquet_target(str(target_obj)),
+                )
+                registry_findings_dicts: list[dict[str, Any]] | None = None
+                if reg is not None:
+                    resolved = resolve_columns(df, mapping)
+                    custom_findings = reg.evaluate_custom_rules(df, resolved)
+                    registry_findings_dicts = [f.__dict__ for f in custom_findings]
+                ml_findings_dicts: list[dict[str, Any]] | None = None
+                if ml_base_df is not None:
+                    from dataclasses import asdict, replace
+
+                    from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, _compute_receipt_hash
+                    from silentdrift.ml_drift import evaluate_ml_drift
+
+                    ml_findings = evaluate_ml_drift(ml_base_df, df, column_mapping=mapping)
+                    ml_findings_dicts = [f.__dict__ for f in ml_findings]
+                    ml_triggered = [f for f in ml_findings if f.triggered]
+                    if ml_triggered:
+                        new_findings = [*receipt.findings, *ml_findings]
+                        new_taint_reasons = [
+                            *receipt.taint_reasons,
+                            *(f"{f.detector}: {f.summary}" for f in ml_triggered),
+                        ]
+                        new_tier = receipt.adjudication_tier
+                        if policy.strict_taint:
+                            new_tier = TIER_3_HARD_REFUSAL
+                        elif new_tier == TIER_1_DETERMINISTIC:
+                            new_tier = TIER_2_PROBABILISTIC
+                        new_synth_hits = receipt.synthetic_signal_hits + len(ml_triggered)
+                        new_score = round(max(0.0, receipt.authenticity_score - (len(ml_triggered) * 0.10)), 4)
+                        payload_for_hash: dict[str, Any] = {
+                            "schema_version": receipt.schema_version,
+                            "receipt_id": receipt.receipt_id,
+                            "created_at_utc": receipt.created_at_utc,
+                            "actor_key_prefix": receipt.actor_key_prefix,
+                            "dataset_name": receipt.dataset_name,
+                            "input_sha256": receipt.input_sha256,
+                            "row_count": receipt.row_count,
+                            "adjudication_tier": new_tier,
+                            "authenticity_score": new_score,
+                            "structural_hard_hits": receipt.structural_hard_hits,
+                            "synthetic_signal_hits": new_synth_hits,
+                            "tainted": True,
+                            "taint_reasons": new_taint_reasons,
+                            "resolved_columns": receipt.resolved_columns,
+                            "findings": [asdict(f) for f in new_findings],
+                        }
+                        receipt = replace(
+                            receipt,
+                            adjudication_tier=new_tier,
+                            authenticity_score=new_score,
+                            synthetic_signal_hits=new_synth_hits,
+                            findings=new_findings,
+                            tainted=True,
+                            taint_reasons=new_taint_reasons,
+                            receipt_sha256=_compute_receipt_hash(payload_for_hash),
+                        )
+                out_dict = receipt.to_dict()
+                if registry_findings_dicts is not None:
+                    out_dict["registry_findings"] = registry_findings_dicts
+                if ml_findings_dicts is not None:
+                    out_dict["ml_findings"] = ml_findings_dicts
+
+        if unreadable is not None:
+            from silentdrift.unreadable import build_unreadable_receipt
+
+            receipt = build_unreadable_receipt(
+                unreadable,
                 dataset_name=dataset_label,
                 content_sha256=file_sha,
-                policy=policy,
-                baseline=baseline,
-                csv_header_inferred=not args.no_header and not _is_parquet_target(str(target_obj)),
+                target=target_obj,
+                actor_key_prefix=actor_prefix,
             )
-            registry_findings_dicts: list[dict[str, Any]] | None = None
-            if reg is not None:
-                resolved = resolve_columns(df, mapping)
-                custom_findings = reg.evaluate_custom_rules(df, resolved)
-                registry_findings_dicts = [f.__dict__ for f in custom_findings]
-            ml_findings_dicts: list[dict[str, Any]] | None = None
-            if ml_base_df is not None:
-                from dataclasses import asdict, replace
-
-                from silentdrift.firewall import TIER_1_DETERMINISTIC, TIER_2_PROBABILISTIC, _compute_receipt_hash
-                from silentdrift.ml_drift import evaluate_ml_drift
-
-                ml_findings = evaluate_ml_drift(ml_base_df, df, column_mapping=mapping)
-                ml_findings_dicts = [f.__dict__ for f in ml_findings]
-                ml_triggered = [f for f in ml_findings if f.triggered]
-                if ml_triggered:
-                    new_findings = [*receipt.findings, *ml_findings]
-                    new_taint_reasons = [
-                        *receipt.taint_reasons,
-                        *(f"{f.detector}: {f.summary}" for f in ml_triggered),
-                    ]
-                    new_tier = receipt.adjudication_tier
-                    if policy.strict_taint:
-                        new_tier = TIER_3_HARD_REFUSAL
-                    elif new_tier == TIER_1_DETERMINISTIC:
-                        new_tier = TIER_2_PROBABILISTIC
-                    new_synth_hits = receipt.synthetic_signal_hits + len(ml_triggered)
-                    new_score = round(max(0.0, receipt.authenticity_score - (len(ml_triggered) * 0.10)), 4)
-                    payload_for_hash: dict[str, Any] = {
-                        "schema_version": receipt.schema_version,
-                        "receipt_id": receipt.receipt_id,
-                        "created_at_utc": receipt.created_at_utc,
-                        "actor_key_prefix": receipt.actor_key_prefix,
-                        "dataset_name": receipt.dataset_name,
-                        "input_sha256": receipt.input_sha256,
-                        "row_count": receipt.row_count,
-                        "adjudication_tier": new_tier,
-                        "authenticity_score": new_score,
-                        "structural_hard_hits": receipt.structural_hard_hits,
-                        "synthetic_signal_hits": new_synth_hits,
-                        "tainted": True,
-                        "taint_reasons": new_taint_reasons,
-                        "resolved_columns": receipt.resolved_columns,
-                        "findings": [asdict(f) for f in new_findings],
-                    }
-                    receipt = replace(
-                        receipt,
-                        adjudication_tier=new_tier,
-                        authenticity_score=new_score,
-                        synthetic_signal_hits=new_synth_hits,
-                        findings=new_findings,
-                        tainted=True,
-                        taint_reasons=new_taint_reasons,
-                        receipt_sha256=_compute_receipt_hash(payload_for_hash),
-                    )
+            schema_hash = compute_schema_hash(pl.DataFrame())
             out_dict = receipt.to_dict()
-            if registry_findings_dicts is not None:
-                out_dict["registry_findings"] = registry_findings_dicts
-            if ml_findings_dicts is not None:
-                out_dict["ml_findings"] = ml_findings_dicts
 
         sign_key = args.sign_key
         if sign_key is None and os.getenv("SILENTDRIFT_SIGNING_KEY_PATH"):

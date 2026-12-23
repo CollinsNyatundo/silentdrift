@@ -1,7 +1,9 @@
 """Rung-2 freeze: download every candidate and record its SHA-256. Runs on a fresh Colab VM.
 
 SilentDrift is deliberately not installed here, so no verdict can influence the manifest.
-Usage: python colab_freeze.py <raw URL of benchmarks/heldout/candidates.json>
+Usage: python colab_freeze.py <raw URL of candidates.json> [<raw URL of an earlier manifest> ...]
+With earlier manifests (rung 3b), a payload that is not CSV text (HTML, ZIP, PDF, XML, JSON, old
+Excel), a byte-for-byte duplicate, and a file already in an earlier manifest are recorded, not frozen.
 Prints the manifest as gzip+base64 between MANIFEST_BEGIN / MANIFEST_END markers.
 """
 
@@ -23,6 +25,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 MAX_BYTES = 200 * 1024 * 1024
+STRICT = False
 REIN_MEMBER = re.compile(r"clean\.csv|dirty\d*\.csv")
 UA = {"User-Agent": "silentdrift-heldout-freeze/1.0"}
 
@@ -56,6 +59,8 @@ def freeze_entry(entry: dict[str, Any]) -> list[dict[str, Any]]:
         base["ground_truth"] = entry["ground_truth"]
     if reason or body is None:
         return [{**base, "http_status": status, "frozen": False, "skip_reason": reason}]
+    if STRICT and (kind := not_csv(body)):
+        return [{**base, "http_status": status, "frozen": False, "skip_reason": f"not_csv:{kind}", "bytes": len(body)}]
     rec = {**base, "http_status": status, "frozen": True, "sha256": hashlib.sha256(body).hexdigest(), "bytes": len(body)}
     if entry["format"] != "zip":
         return [rec]
@@ -86,7 +91,37 @@ def freeze_entry(entry: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def not_csv(body: bytes) -> str | None:
+    """Name the format when the payload is plainly not CSV text; decided on its first bytes only."""
+    for magic, name in ((b"PK\x03\x04", "zip"), (b"%PDF", "pdf"), (b"\xd0\xcf\x11\xe0", "ole"), (b"\x1f\x8b", "gzip")):
+        if body.startswith(magic):
+            return name
+    head = body[:2048].removeprefix(b"\xef\xbb\xbf").lstrip().lower()
+    if head.startswith((b"<!doctype html", b"<html", b"<head", b"<!--")):
+        return "html"
+    if head.startswith((b"<?xml", b"<rdf", b"<kml")):
+        return "xml"
+    if head.startswith((b"{", b"[{")):
+        return "json"
+    return None
+
+
+def drop_duplicates(results: list[dict[str, Any]], seen_before: set[str]) -> None:
+    """Keep the first file (by source and id) for each SHA-256; drop files an earlier rung used."""
+    seen: set[str] = set()
+    for r in results:
+        if not r.get("frozen"):
+            continue
+        if r["sha256"] in seen_before:
+            r.update(frozen=False, skip_reason="in_earlier_manifest")
+        elif r["sha256"] in seen:
+            r.update(frozen=False, skip_reason="duplicate_bytes")
+        seen.add(r["sha256"])
+
+
 def main(argv: list[str]) -> int:
+    global STRICT
+    STRICT = len(argv) > 2
     with urllib.request.urlopen(urllib.request.Request(argv[1], headers=UA), timeout=120) as resp:
         raw = resp.read()
     cand = json.loads(raw)
@@ -100,6 +135,12 @@ def main(argv: list[str]) -> int:
             if i % 25 == 0:
                 print(f"progress {i}/{len(entries)}", flush=True)
     results.sort(key=lambda r: (r["source"], r["source_id"]))
+    if STRICT:
+        seen_before: set[str] = set()
+        for url in argv[2:]:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as resp:
+                seen_before |= {r["sha256"] for r in json.loads(resp.read())["files"] if r.get("sha256")}
+        drop_duplicates(results, seen_before)
     manifest = {
         "frozen_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "candidates_url": argv[1],

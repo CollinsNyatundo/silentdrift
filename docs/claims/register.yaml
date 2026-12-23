@@ -43,6 +43,55 @@ claims:
       - docs/adr/ADR-002-three-tier-evidential-adjudication.md
     status: verified
 
+  - id: heldout-r3-false-refusal-rate
+    file: README.md
+    quote: "**107 refusals had no confirmable defect: 4.43% (95% CI 3.65% to 5.33%)**"
+    evidence:
+      - tests/test_vv_rung3_report.py::test_held_out_report_recomputes_from_raw_shards
+      - tests/test_vv_rung3_report.py::test_every_result_was_frozen_first
+      - benchmarks/heldout_r3/report.json
+      - docs/validation/rung3b-protocol.md
+    status: verified
+    note: Measured on commit 6de715f, a pre-release build of 2.8.0. Both manifests were committed before the run.
+
+  - id: heldout-r3-replay
+    file: README.md
+    quote: "[19 such refusals and no file without a verdict]"
+    evidence:
+      - tests/test_vv_rung3_report.py::test_replay_report_recomputes_from_raw_shards
+      - tests/test_vv_rung3_report.py::test_readme_replay_numbers
+      - benchmarks/heldout_r3/replay/report.json
+      - docs/validation/rung3-replay-check.md
+    status: verified
+    note: In-sample. Run on commit c1786c4; the later changes were checked on the files they can affect.
+
+  - id: heldout-r3-refusal-share
+    file: README.md
+    quote: "**About one file in five was refused (20.13% in the replay),**"
+    evidence:
+      - tests/test_vv_rung3_report.py::test_replay_report_recomputes_from_raw_shards
+      - tests/test_vv_rung3_report.py::test_readme_replay_numbers
+      - benchmarks/heldout_r3/replay/report.json
+    status: verified
+
+  - id: heldout-r3-detection
+    file: README.md
+    quote: "35% of float32 drift (166 of 475), 15% of Year/Day swaps (27 of 185) and 13% of key wipes (38 of 303)"
+    evidence:
+      - tests/test_vv_rung3_report.py::test_replay_report_recomputes_from_raw_shards
+      - tests/test_vv_rung3_report.py::test_readme_replay_numbers
+      - benchmarks/heldout_r3/replay/report.json
+    status: verified
+    note: Injected pathologies on real backgrounds, in-sample for the 2.8.0 code.
+
+  - id: heldout-r3-key-tradeoff
+    file: README.md
+    quote: "With `--id-col` it refuses."
+    evidence:
+      - tests/test_vv_rung3b_causes.py::test_guessed_key_without_dates_is_flagged
+      - docs/validation/rung3-replay-check.md
+    status: verified
+
   - id: heldout-false-refusal-rate
     file: README.md
     quote: "**0.83% adjudicated false refusals (95% CI 0.33% to 1.70%)**"
