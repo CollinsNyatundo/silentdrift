@@ -41,7 +41,7 @@ ROWS = "".join(f"{i},{('x', 'y', 'z')[i % 3]},{i % 7}\n" for i in range(40))
 
 
 @PATHS
-@pytest.mark.parametrize("tail", [",,\n" * 5, ",,\r\n" * 5, ",,\n\n , ,\n", ",,\n,,"], ids=["lf", "crlf", "mixed", "no-eol"])
+@pytest.mark.parametrize("tail", [",,\n" * 5, ",,\r\n" * 5, ",,\n\n , ,\n", ",,\n,,", '"","",""\r\n', ',,\n"","",""\n,,\n"",,""'], ids=["lf", "crlf", "mixed", "no-eol", "quoted", "quoted-mixed"])
 def test_delimiter_rows_after_last_record_are_ignored(tmp_path, capsys, extra, tail) -> None:
     receipt = _run(_write(tmp_path, "n,kind,v\n" + ROWS + tail), capsys, extra)
     assert receipt["adjudication_tier"] == TIER_1_DETERMINISTIC
@@ -59,6 +59,13 @@ def test_delimiter_rows_between_records_are_still_refused(tmp_path, capsys, extr
 def test_trailing_rows_of_nan_tokens_are_still_refused(tmp_path, capsys, extra) -> None:
     receipt = _run(_write(tmp_path, "n,kind,v\n" + ROWS + "NaN,NaN,NaN\n"), capsys, extra)
     assert receipt["adjudication_tier"] == TIER_3_HARD_REFUSAL
+
+
+@PATHS
+@pytest.mark.parametrize("last", ['41,"a\n\n",""\n', '41,"x\n,,\n",1\n', '"""",,\n'], ids=["blank-lines", "delimiters", "a-quote"])
+def test_quoted_last_record_is_never_cut(tmp_path, capsys, extra, last) -> None:
+    receipt = _run(_write(tmp_path, "n,kind,v\n" + ROWS + last + ",,\n"), capsys, extra)
+    assert receipt["row_count"] == 41
 
 
 @PATHS
@@ -180,6 +187,38 @@ def test_series_that_could_be_either_is_flagged_not_refused(tmp_path, capsys, ex
 def test_long_series_mostly_on_two_days_is_not_a_swap(tmp_path, capsys, extra) -> None:
     text = _monthly(1, 1971, 2024) + "".join(f"{1972 + i % 50}-06-{i % 28 + 1:02d},x,1.5\n" for i in range(120))
     assert "year_day_swap" not in _fired(_run(_write(tmp_path, text), capsys, extra))
+
+
+@PATHS
+@pytest.mark.parametrize("sep", [" ", "T"])
+def test_swapped_sensor_log_is_still_refused_by_its_clock_times(tmp_path, capsys, extra, sep) -> None:
+    """Replay of UCI 357: days 2..18 of one month swap into past years only, but the times survive."""
+    body = "".join(f"{2000 + d}-02-15{sep}{h:02d}:{m:02d}:00,{d * m % 9}\n" for d in range(2, 19) for h in range(24) for m in (1, 31))
+    receipt = _run(_write(tmp_path, "date,v\n" + body), capsys, extra)
+    assert _fired(receipt)["year_day_swap"]["severity"] == "CRITICAL"
+
+
+@PATHS
+def test_midnight_is_not_a_clock_time(tmp_path, capsys, extra) -> None:
+    text = _monthly(15, 2002, 2024).replace("-15,", "-15T00:00:00.000Z,")
+    assert _fired(_run(_write(tmp_path, text), capsys, extra))["year_day_swap"]["severity"] == "MEDIUM"
+
+
+@pytest.mark.parametrize("clock", [True, False])
+def test_clock_times_in_native_datetime_columns(tmp_path, clock) -> None:
+    import polars as pl
+
+    from silentdrift import SilentDriftFirewall
+    from silentdrift.lakehouse import audit_files_streaming
+
+    stamps = [f"{2000 + d}-02-15 {h if clock else 0:02d}:00:00" for d in range(2, 19) for h in range(1, 24)]
+    df = pl.DataFrame({"date": stamps, "v": range(len(stamps))}).with_columns(pl.col("date").str.to_datetime())
+    path = tmp_path / "f.parquet"
+    df.write_parquet(path)
+    streamed = audit_files_streaming([path], engine="polars", table_uri="t", snapshot_id_or_version="1").receipt
+    want = "CRITICAL" if clock else "MEDIUM"
+    for receipt in (SilentDriftFirewall().evaluate_dataframe(df, dataset_name="t"), streamed):
+        assert next(f for f in receipt.findings if f.detector == "year_day_swap").severity == want
 
 
 @PATHS

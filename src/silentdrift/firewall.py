@@ -429,19 +429,34 @@ SWAP_YEARS = (2001, 2031)
 SWAP_YEAR_SHARE = 0.90
 
 
-def grade_year_day_swap(max_year: int, swap_year_rows: int, total_rows: int) -> str:
+_CLOCK_TIME_RE = r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}"
+_MIDNIGHT_RE = r"^\d{4}-\d{2}-\d{2}[T ]00:00(:00)?(\D|$)"
+
+
+def count_clock_times(dates: pl.Series) -> int:
+    """Rows whose date carries a time of day other than midnight."""
+    if dates.dtype == pl.Date:
+        return 0
+    if isinstance(dates.dtype, pl.Datetime):
+        return int((dates.dt.truncate("1d") != dates).sum())
+    return int((dates.str.contains(_CLOCK_TIME_RE) & ~dates.str.contains(_MIDNIGHT_RE)).sum())
+
+
+def grade_year_day_swap(max_year: int, swap_year_rows: int, total_rows: int, clock_time_rows: int) -> str:
     """Severity for dates that collapse onto one or two days of the month: PASS, MEDIUM or CRITICAL.
 
     A MM/DD/YY -> YY-MM-DD swap writes the day of the month as the year, so every year it writes
     is 2001..2031. A series with many rows outside those years is a fixed-day series (PASS).
-    Years still in the future are the days 27..31 of a swapped file (CRITICAL). With neither
-    sign, a monthly series dated on the 15th and a swapped file look the same (MEDIUM).
+    Years still in the future are the days 27..31 of a swapped file (CRITICAL). So are times of
+    day on most rows: a series dated on a fixed day has no clock times. With neither sign, a monthly series dated on the 15th and a swapped file look the same (MEDIUM).
     """
     if total_rows <= 0 or swap_year_rows / float(total_rows) < SWAP_YEAR_SHARE:
         return "PASS"
     import datetime as _dt
 
-    return "CRITICAL" if max_year > _dt.date.today().year else "MEDIUM"
+    if max_year > _dt.date.today().year or clock_time_rows / float(total_rows) >= 0.5:
+        return "CRITICAL"
+    return "MEDIUM"
 
 
 def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFinding:
@@ -484,6 +499,7 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
         months = non_null_dt.dt.month().cast(pl.Int32)
         days = non_null_dt.dt.day().cast(pl.Int32)
         valid_len = len(non_null_dt)
+        stamps = non_null_dt
     else:
         s = col_s.cast(pl.String).drop_nulls()
         valid = s.filter(s.str.contains(r"^\d{4}-\d{2}-\d{2}"))
@@ -501,6 +517,7 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
         months = valid.str.slice(5, 2).cast(pl.Int32)
         days = valid.str.slice(8, 2).cast(pl.Int32)
         valid_len = len(valid)
+        stamps = valid
     n_years = int(years.n_unique())
     day_counts = days.alias("__day__").value_counts(name="__cnt__").sort("__cnt__", descending=True)
     top2_day_share = float(day_counts["__cnt__"].head(2).sum()) / float(valid_len)
@@ -514,7 +531,9 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
         if is_period_boundary_cadence(int(bounds["boundary"].sum()), int(bounds["month_end"].sum()), valid_len):
             triggered = False
     severity = (
-        grade_year_day_swap(max_year, int(years.is_between(*SWAP_YEARS).sum()), valid_len) if triggered else "PASS"
+        grade_year_day_swap(max_year, int(years.is_between(*SWAP_YEARS).sum()), valid_len, count_clock_times(stamps))
+        if triggered
+        else "PASS"
     )
     triggered = severity != "PASS"
     return DetectorFinding(

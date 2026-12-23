@@ -21,7 +21,7 @@ import polars as pl
 
 from silentdrift.attestation import DSSEAttestation, compute_file_manifest
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
-from silentdrift.csv_io import NULL_VALUES, strip_trailing_blank_lines, synthetic_header, validate_column_names
+from silentdrift.csv_io import NULL_VALUES, records_end, synthetic_header, validate_column_names
 from silentdrift.firewall import (
     SWAP_YEARS,
     TIER_1_DETERMINISTIC,
@@ -42,6 +42,7 @@ from silentdrift.firewall import (
     build_float32_finding,
     build_key_wipe_finding,
     collect_float32_stats,
+    count_clock_times,
     extract_geo_components,
     grade_year_day_swap,
     is_monthly_day1_cadence,
@@ -188,10 +189,7 @@ def _split_trailing_empty_lines(slice_bytes: bytes, separator: bytes) -> tuple[b
     Those lines are blank rows inside the data if more records follow, and padding if none do.
     The reader only keeps their count until it knows, so any amount of padding fits in memory.
     """
-    if not slice_bytes.strip(b" \t\r\n" + separator):
-        kept = b""
-    else:
-        kept = strip_trailing_blank_lines(slice_bytes, separator)
+    kept = slice_bytes[: records_end(slice_bytes, separator)]
     return kept, slice_bytes.count(b"\n", len(kept))
 
 
@@ -952,6 +950,7 @@ def audit_files_streaming(
     year_boundary_counts: dict[int, list[int]] = {}
     global_day_counts = np.zeros(32, dtype=np.int64)
     valid_ts_total = 0
+    clock_time_rows = 0
     localized_year_day_finding: DetectorFinding | None = None
 
     # Full-stream bounded Geo-entropy accumulators (<= 16,384 city-zip pairs + <= 1,024 streets)
@@ -1100,6 +1099,7 @@ def audit_files_streaming(
                             dow = parsed_dt.dt.weekday().to_numpy()
                             weekday_counts += np.bincount(dow, minlength=8)[1:8].astype(np.float64)
                             valid_ts_total += len(parsed_dt)
+                            clock_time_rows += count_clock_times(parsed_dt)
                             yb_df = period_boundary_by_year(
                                 parsed_dt.dt.year(), parsed_dt.dt.month(), parsed_dt.dt.day()
                             )
@@ -1125,6 +1125,7 @@ def audit_files_streaming(
                         iso_s = s_dt.filter(s_dt.str.contains(r"^\d{4}-\d{2}-\d{2}"))
                         if len(iso_s) > 0:
                             valid_ts_total += len(iso_s)
+                            clock_time_rows += count_clock_times(iso_s)
                             yb_df = period_boundary_by_year(
                                 iso_s.str.slice(0, 4), iso_s.str.slice(5, 2), iso_s.str.slice(8, 2)
                             )
@@ -1413,6 +1414,7 @@ def audit_files_streaming(
                 max(year_day_counts),
                 sum(int(a[1:].sum()) for y, a in year_day_counts.items() if SWAP_YEARS[0] <= y <= SWAP_YEARS[1]),
                 valid_ts_total,
+                clock_time_rows,
             )
             global_trig = yd_severity != "PASS"
         if subpop_trig and not global_trig:
@@ -1424,6 +1426,7 @@ def audit_files_streaming(
                     if SWAP_YEARS[0] <= y <= SWAP_YEARS[1]
                 ),
                 collapsed_rows,
+                0,
             )
             subpop_trig = yd_severity != "PASS"
             if subpop_trig:
