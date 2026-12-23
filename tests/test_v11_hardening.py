@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from silentdrift.cli import EXIT_HARD_REFUSAL, EXIT_OK, EXIT_RUNTIME_ERROR
+from silentdrift.cli import EXIT_HARD_REFUSAL, EXIT_OK
 from silentdrift.cli import main as cli_main
 from silentdrift.firewall import (
     TIER_1_DETERMINISTIC,
@@ -76,7 +76,7 @@ def _z85_encode(data: bytes) -> str:
 
 
 def test_unclosed_quote_csv_fails_fast_not_memory_budget(tmp_path: Path) -> None:
-    """Mid-file unclosed quote must raise ValueError cleanly and return CLI exit 1 (never MemoryBudgetExceededError)."""
+    """Mid-file unclosed quote raises ValueError in the API (never MemoryBudgetExceededError); the CLI refuses the file."""
     bad_stream_csv = tmp_path / "unclosed_stream.csv"
     with bad_stream_csv.open("w", encoding="utf-8", newline="\n") as fh:
         fh.write("Order_ID,Product,Price_Each,Order_Date,Purchase_Address\n")
@@ -95,14 +95,15 @@ def test_unclosed_quote_csv_fails_fast_not_memory_budget(tmp_path: Path) -> None
             max_memory_mb=2,
         )
 
-    assert cli_main(["validate", str(bad_stream_csv), "--max-memory-mb", "2"]) == EXIT_RUNTIME_ERROR
+    refuse = ["--fail-on-refusal"]
+    assert cli_main(["validate", str(bad_stream_csv), "--max-memory-mb", "2", *refuse]) == EXIT_HARD_REFUSAL
 
     small_bad = tmp_path / "unclosed_small.csv"
     small_bad.write_text(
         'Order_ID,Product,Price_Each\n1,"Broken Quote,19.99\n2,Clean,29.99\n',
         encoding="utf-8",
     )
-    assert cli_main(["validate", str(small_bad)]) == EXIT_RUNTIME_ERROR
+    assert cli_main(["validate", str(small_bad), *refuse]) == EXIT_HARD_REFUSAL
 
 
 def test_csv_locale_options_latin1_utf16_semicolon_comments_bom_cr(tmp_path: Path) -> None:
@@ -182,7 +183,7 @@ def test_csv_locale_options_latin1_utf16_semicolon_comments_bom_cr(tmp_path: Pat
     # Verify UTF-16 unclosed quote fails cleanly
     utf16_bad = tmp_path / "bad_utf16.csv"
     utf16_bad.write_bytes('Order_ID\tProduct\n1\t"Broken\n2\tClean\n'.encode("utf-16"))
-    assert cli_main(["validate", str(utf16_bad), "--delimiter", "\t", "--encoding", "utf-16", "--max-memory-mb", "4"]) == EXIT_RUNTIME_ERROR
+    assert cli_main(["validate", str(utf16_bad), "--delimiter", "\t", "--encoding", "utf-16", "--max-memory-mb", "4", "--fail-on-refusal"]) == EXIT_HARD_REFUSAL
 
     # 3. Classic CR-only newlines + UTF-8 BOM + legitimate RFC 4180 multiline quoted cell
     cr_bom_csv = tmp_path / "classic_mac_bom.csv"

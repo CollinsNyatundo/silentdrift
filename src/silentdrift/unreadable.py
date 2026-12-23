@@ -6,7 +6,10 @@ this module finds out why from the raw bytes and turns it into one finding:
 
 * not valid in the requested encoding (``INPUT_CONFIG``): the line of the first bad byte and a
   suggested ``--encoding``;
+* a first line without the requested delimiter but with another one (``INPUT_CONFIG``): a
+  suggested ``--delimiter``;
 * rows with more fields than the first row (``STRUCTURAL_HARD``): the line numbers;
+* quotes that are not closed or not escaped (``STRUCTURAL_HARD``): the line number;
 * a Parquet file that cannot be decoded (``STRUCTURAL_HARD``): whether its PAR1 markers are present.
 
 Nothing in the file was audited, so every such receipt is a hard refusal (fail closed), whatever
@@ -34,6 +37,7 @@ from silentdrift.firewall import (
 DETECTOR = "input_unreadable"
 _CHUNK = 1 << 20
 _MAX_LISTED_LINES = 5
+_OTHER_DELIMITERS = ("\t", ";", "|", ",")
 _UTF8_NAMES = {"utf8", "utf-8", "utf8-lossy"}
 
 
@@ -105,13 +109,51 @@ def _encoding_finding(path: Path, encoding: str) -> DetectorFinding | None:
     )
 
 
+def _py_encoding(encoding: str) -> str:
+    return "utf-8-sig" if encoding.lower() in _UTF8_NAMES else encoding
+
+
+def _delimiter_finding(path: Path, encoding: str, delimiter: str) -> DetectorFinding | None:
+    with path.open("r", encoding=_py_encoding(encoding), errors="replace") as fh:
+        first = next((line for line in iter(lambda: fh.readline(_CHUNK), "") if line.strip()), "")
+    if not first or delimiter in first:
+        return None
+    found = max(_OTHER_DELIMITERS, key=first.count)
+    if not first.count(found):
+        return None
+    shown = "a tab ($'\\t' in bash, \"`t\" in PowerShell)" if found == "\t" else f"'{found}'"
+    return _finding(
+        "INPUT_CONFIG",
+        f"The first line has no '{delimiter}' but {first.count(found):,d} of another delimiter. Nothing was "
+        f"audited. Re-run with --delimiter set to {shown}.",
+    )
+
+
+def _quoting_finding(path: Path, encoding: str, delimiter: str) -> DetectorFinding | None:
+    line = 1
+    with path.open("r", encoding=_py_encoding(encoding), errors="replace", newline="") as fh:
+        reader = csv.reader(fh, delimiter=delimiter, strict=True)
+        try:
+            for _ in reader:
+                line = reader.line_num + 1
+            return None
+        except csv.Error:
+            pass
+    # The parser's own message can quote cell contents, so only the position is reported.
+    return _finding(
+        "STRUCTURAL_HARD",
+        f"Broken quoting in the record that starts on line {line:,d}: a quote is not closed, or a quote inside "
+        f"a field is not doubled. Nothing was audited.",
+        affected=1,
+    )
+
+
 def _ragged_finding(path: Path, encoding: str, delimiter: str) -> DetectorFinding | None:
-    py_encoding = "utf-8" if encoding.lower() in _UTF8_NAMES else encoding
     expected: int | None = None
     bad_lines: list[int] = []
     bad_total = 0
     widest = 0
-    with path.open("r", encoding=py_encoding, errors="replace", newline="") as fh:
+    with path.open("r", encoding=_py_encoding(encoding), errors="replace", newline="") as fh:
         reader = csv.reader(fh, delimiter=delimiter)
         try:
             for row in reader:
@@ -170,7 +212,12 @@ def classify_read_failure(
     try:
         if str(target).lower().split("?")[0].endswith(".parquet"):
             return _parquet_finding(path, exc)
-        return _encoding_finding(path, encoding) or _ragged_finding(path, encoding, delimiter)
+        return (
+            _encoding_finding(path, encoding)
+            or _delimiter_finding(path, encoding, delimiter)
+            or _ragged_finding(path, encoding, delimiter)
+            or _quoting_finding(path, encoding, delimiter)
+        )
     except (OSError, LookupError):
         return None
 

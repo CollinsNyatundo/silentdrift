@@ -293,21 +293,22 @@ def test_unreadable_receipt_contract(tmp_path: Path) -> None:
     assert receipt.row_count == 0 and len(receipt.receipt_sha256) == 64
 
 
-def test_small_integer_key_wiped_to_empty_is_still_refused() -> None:
-    """Found by rung 3a: DDMMYY coercion of ids 1..n gives day 00, so the key becomes empty with no dates.
+def test_small_integer_key_wiped_to_empty_is_refused_only_when_declared() -> None:
+    """DDMMYY coercion of ids 1..n gives day 00, so the key becomes empty with no dates.
 
-    The column is still unique where filled and nothing else identifies rows, so it is a key.
+    Rung 3b: published files are full of guessed keys that look like this and are fine, so a guess
+    is flagged. Declaring the key refuses it.
     """
     n = 800
     ids = [str(i) if i % 50 == 0 else None for i in range(1, n + 1)]
     df = pl.DataFrame({"id": ids, "species": [("a", "b", "c")[i % 3] for i in range(n)], "len": [f"{i % 9}.5" for i in range(n)]})
-    receipt = _eval(df)
-    assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL  # type: ignore[attr-defined]
-    assert _finding(receipt, "ddmmyy_key_wipe").severity == "CRITICAL"  # type: ignore[attr-defined]
+    assert _finding(_eval(df), "ddmmyy_key_wipe").severity == "MEDIUM"  # type: ignore[attr-defined]
+    declared = SilentDriftFirewall(column_mapping=ColumnMapping(id_col="id")).evaluate_dataframe(df, dataset_name="t")
+    assert declared.adjudication_tier == TIER_3_HARD_REFUSAL
 
 
 def test_wiped_key_beside_other_unique_ids_is_still_refused() -> None:
-    """Rung 3a run 2: a wipe leaves no original value, even when another unique ID column exists."""
+    """Dates and gaps with no original value left: refused even beside another unique ID column."""
     n = 120
     df = pl.DataFrame(
         {
@@ -316,7 +317,7 @@ def test_wiped_key_beside_other_unique_ids_is_still_refused() -> None:
             "text": [("a", "b", "c")[i % 3] for i in range(n)],
         }
     )
-    assert _eval(df).adjudication_tier == TIER_3_HARD_REFUSAL
+    assert _finding(_eval(df), "ddmmyy_key_wipe").severity == "MEDIUM"  # empty only: flagged
     mixed = df.with_columns(pl.Series("id", ["2019-01-%02d" % (i % 28 + 1) if i % 5 == 0 else None for i in range(n)]))
     receipt = _eval(mixed.with_columns(pl.Series("ObjectId", [str(i) for i in range(n)])))
     assert receipt.adjudication_tier == TIER_3_HARD_REFUSAL

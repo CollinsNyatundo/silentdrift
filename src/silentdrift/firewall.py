@@ -290,47 +290,74 @@ def _id_col_declared(mapping: ColumnMapping | None, resolved: ColumnMapping) -> 
     return bool(mapping and mapping.id_col and mapping.id_col == resolved.id_col)
 
 
+_POLARS_DUPLICATE_RE = re.compile(r"_duplicated_\d+$")
+
+
+def _repeated_header_mask(str_cols: Sequence[str]) -> pl.Expr | None:
+    """Rows where at least 2 text cells, and more than half of them, equal their column names.
+
+    Two equal cells alone prove little: a membership column ``APEC`` holds the value ``APEC``.
+    Columns without a name are ignored, and Polars' suffix for duplicate names is removed.
+    """
+    named = [(c, base) for c in str_cols if (base := _POLARS_DUPLICATE_RE.sub("", c)).strip()]
+    if len(named) < 2:
+        return None
+    hits = pl.sum_horizontal([(pl.col(c).cast(pl.String) == base).fill_null(False).cast(pl.Int32) for c, base in named])
+    return (hits >= 2) & (hits * 2 > len(named))
+
+
+def _blank_row_mask(df: pl.DataFrame) -> pl.Expr:
+    """Rows in which every cell is NULL or, for text columns, only whitespace."""
+    return pl.all_horizontal(
+        [
+            (pl.col(c).is_null() | (pl.col(c).cast(pl.String).str.strip_chars() == ""))
+            if is_scalar_string_dtype(df[c].dtype)
+            else pl.col(c).is_null()
+            for c in df.columns
+        ]
+    )
+
+
+def build_empty_batch_finding(*, has_columns: bool) -> DetectorFinding:
+    """No data rows: flagged when the file still has column names, refused when it has nothing."""
+    return DetectorFinding(
+        detector="inline_headers_and_nulls",
+        category="STRUCTURAL_HARD",
+        severity="MEDIUM" if has_columns else "CRITICAL",
+        triggered=True,
+        metric_value=1.0,
+        threshold=0.0,
+        summary=(
+            "Input has column names but no data rows, so there was nothing to audit."
+            if has_columns
+            else "Batch is empty (0 rows)."
+        ),
+        affected_rows=0,
+    )
+
+
 def _detect_inline_headers_and_null_bursts(df: pl.DataFrame, *, csv_header_inferred: bool = False) -> DetectorFinding:
     """Detect repeated CSV header rows (across ANY column) or all-NULL blank rows inside data."""
     n = len(df)
     if n == 0:
-        return DetectorFinding(
-            detector="inline_headers_and_nulls",
-            category="STRUCTURAL_HARD",
-            severity="CRITICAL",
-            triggered=True,
-            metric_value=1.0,
-            threshold=0.0,
-            summary="Batch is empty (0 rows).",
-            affected_rows=0,
-        )
+        return build_empty_batch_finding(has_columns=bool(df.columns))
 
     str_cols = [c for c in df.columns if is_scalar_string_dtype(df[c].dtype)]
-    str_set = set(str_cols)
 
-    # Check if >=2 scalar string columns on the same row equal their own column names.
     # When the "header" is itself a data record (headerless file), rows that repeat its
     # values are ordinary data, not embedded headers; header_row_looks_like_data reports it.
     if csv_header_inferred and header_row_looks_like_data(df.columns):
         inline_hdrs = 0
     elif len(str_cols) >= 2:
-        hdr_exprs = [(pl.col(c).cast(pl.String) == c).cast(pl.Int32) for c in str_cols]
-        inline_hdrs = int(df.select((pl.sum_horizontal(hdr_exprs) >= 2).sum()).item())
+        header_mask = _repeated_header_mask(str_cols)
+        inline_hdrs = 0 if header_mask is None else int(df.select(header_mask.sum()).item())
     elif len(df.columns) == 1 and len(str_cols) == 1:
         c0 = str_cols[0]
         inline_hdrs = int((df[c0].cast(pl.String) == c0).sum())
     else:
         inline_hdrs = 0
 
-    all_null_mask = pl.all_horizontal(
-        [
-            (pl.col(c).is_null() | (pl.col(c).cast(pl.String).str.strip_chars() == ""))
-            if c in str_set
-            else pl.col(c).is_null()
-            for c in df.columns
-        ]
-    )
-    all_null_cnt = int(df.select(all_null_mask.sum()).item())
+    all_null_cnt = int(df.select(_blank_row_mask(df).sum()).item())
 
     affected = inline_hdrs + all_null_cnt
     triggered = affected > 0
@@ -396,6 +423,25 @@ def is_period_boundary_cadence(boundary_rows: int, month_end_rows: int, total_ro
         boundary_rows / float(total_rows) >= PERIOD_BOUNDARY_SHARE
         and month_end_rows / float(total_rows) >= PERIOD_MONTH_END_MIN_SHARE
     )
+
+
+SWAP_YEARS = (2001, 2031)
+SWAP_YEAR_SHARE = 0.90
+
+
+def grade_year_day_swap(max_year: int, swap_year_rows: int, total_rows: int) -> str:
+    """Severity for dates that collapse onto one or two days of the month: PASS, MEDIUM or CRITICAL.
+
+    A MM/DD/YY -> YY-MM-DD swap writes the day of the month as the year, so every year it writes
+    is 2001..2031. A series with many rows outside those years is a fixed-day series (PASS).
+    Years still in the future are the days 27..31 of a swapped file (CRITICAL). With neither
+    sign, a monthly series dated on the 15th and a swapped file look the same (MEDIUM).
+    """
+    if total_rows <= 0 or swap_year_rows / float(total_rows) < SWAP_YEAR_SHARE:
+        return "PASS"
+    import datetime as _dt
+
+    return "CRITICAL" if max_year > _dt.date.today().year else "MEDIUM"
 
 
 def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFinding:
@@ -467,15 +513,19 @@ def _detect_year_day_swap(df: pl.DataFrame, date_col: str | None) -> DetectorFin
         bounds = period_boundary_by_year(years, months, days)
         if is_period_boundary_cadence(int(bounds["boundary"].sum()), int(bounds["month_end"].sum()), valid_len):
             triggered = False
+    severity = (
+        grade_year_day_swap(max_year, int(years.is_between(*SWAP_YEARS).sum()), valid_len) if triggered else "PASS"
+    )
+    triggered = severity != "PASS"
     return DetectorFinding(
         detector="year_day_swap",
         category="STRUCTURAL_HARD",
-        severity="CRITICAL" if triggered else "PASS",
+        severity=severity,
         triggered=triggered,
         metric_value=round(top2_day_share, 4),
         threshold=0.90,
         summary=(
-            f"Year/Day swap detected on '{date_col}': {n_years} distinct years while {top2_day_share*100:.1f}% of rows collapse onto <=2 day-of-month values."
+            f"{'Year/Day swap detected' if severity == 'CRITICAL' else 'Possible Year/Day swap, or a series dated on a fixed day,'} on '{date_col}': {n_years} distinct years while {top2_day_share*100:.1f}% of rows collapse onto <=2 day-of-month values."
             if triggered
             else f"Temporal span on '{date_col}' healthy ({n_years} distinct years, top-2 day share {top2_day_share*100:.1f}%)."
         ),
@@ -513,7 +563,8 @@ class KeyEvidence:
     keeps that property; a sparse text field or a code column usually does not.
     ``alternative_keys``: other ID-named columns that are fully filled and fully unique in every
     batch examined. If one exists, a partly empty guessed column is not the table's key.
-    Key-likeness is only measured in batches where the column looks corrupt, so clean files pay
+    Blank rows are not counted: they hold no record, so they are not missing keys (they are
+    reported by ``inline_headers_and_nulls``). Key-likeness is only measured in batches where the column looks corrupt, so clean files pay
     nothing for it.
     """
 
@@ -524,6 +575,13 @@ class KeyEvidence:
     alternative_keys: set[str] | None = None
 
     def add_batch(self, df: pl.DataFrame, id_col: str | None) -> None:
+        if id_col and id_col in df.columns and len(df) > 0:
+            key = df[id_col]
+            has_gaps = key.null_count() > 0 or (
+                is_scalar_string_dtype(key.dtype) and bool((key.cast(pl.String).str.strip_chars() == "").any())
+            )
+            if has_gaps:
+                df = df.filter(~_blank_row_mask(df))
         n = len(df)
         self.rows += n
         if not id_col or id_col not in df.columns or n == 0:
@@ -578,11 +636,13 @@ class KeyEvidence:
 def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: bool) -> DetectorFinding:
     """Grade a key-wipe signal by how sure we are that ``id_col`` is the key.
 
-    TIER_3 (CRITICAL) needs key evidence: a key the caller declared, a guessed column that
-    looks like a key (its filled non-date values are unique and no fully filled, fully unique
-    ID-named column sits beside it), or a guessed column in which no original value survived
-    (every cell empty or an ISO date). Otherwise the signal is flagged (MEDIUM, TIER_2): an
-    optional reference field or a code column with empty cells looks exactly like a wiped key.
+    A key the caller declared is refused (CRITICAL, TIER_3) on either signal. A guessed key is
+    refused only when it holds ISO-date IDs, the trace of a DDMMYY coercion, and also looks like
+    a key (its other values are unique and no fully filled, fully unique ID-named column sits
+    beside it) or kept no original value (every cell empty or an ISO date). Otherwise the signal
+    is flagged (MEDIUM, TIER_2): in published files, a guessed key with empty cells and no dates
+    is an optional or unused field. The cost is that a wipe leaving only empty cells is flagged,
+    not refused, unless the key is declared.
     """
     if not id_col or ev.rows == 0:
         return DetectorFinding(
@@ -603,7 +663,9 @@ def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: boo
     # A gap-free column of ISO dates is a date-keyed column, not a wiped key: invalid day/month
     # values always leave empty cells behind.
     all_dates_no_gaps = ev.date_like == ev.rows and ev.null_or_empty == 0
-    hard = triggered and (declared or ((ev.key_like or ev.no_value_survived) and not all_dates_no_gaps))
+    hard = triggered and (
+        declared or (date_hit and (ev.key_like or ev.no_value_survived) and not all_dates_no_gaps)
+    )
     counts = f"{ev.null_or_empty:,d} NULL/empty IDs and {ev.date_like:,d} date-coerced IDs ({rate*100:.1f}% affected)"
     if not triggered:
         summary = f"Primary key '{id_col}' integrity verified."
@@ -614,6 +676,10 @@ def build_key_wipe_finding(ev: KeyEvidence, id_col: str | None, *, declared: boo
             f"'{', '.join(sorted(ev.alternative_keys))}' is fully filled and unique"
             if ev.alternative_keys
             else "its filled values repeat"
+            if not ev.unique_where_filled
+            else "every ID is a date and none is missing"
+            if all_dates_no_gaps
+            else "it holds empty cells and no date-shaped IDs"
         )
         summary = (
             f"'{id_col}' was taken as the key from its name, but {why}, so it may not be the key: {counts}. "

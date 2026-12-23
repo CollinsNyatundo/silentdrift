@@ -15,6 +15,7 @@ from hypothesis import strategies as st
 
 from silentdrift import (
     TIER_1_DETERMINISTIC,
+    TIER_2_PROBABILISTIC,
     TIER_3_HARD_REFUSAL,
     FirewallPolicy,
     SilentDriftFirewall,
@@ -226,7 +227,10 @@ def test_firewall_hypothesis_pbt_determinism_and_no_crash(
     assert r_a.row_count == n_rows
     assert r_a.adjudication_tier == r_b.adjudication_tier
     assert r_a.structural_hard_hits == r_b.structural_hard_hits
-    assert r_a.adjudication_tier in {TIER_1_DETERMINISTIC, TIER_3_HARD_REFUSAL} or r_a.tainted
+    if n_rows == 0:  # columns but no rows: flagged, there was nothing to audit
+        assert r_a.adjudication_tier == TIER_2_PROBABILISTIC
+    else:
+        assert r_a.adjudication_tier in {TIER_1_DETERMINISTIC, TIER_3_HARD_REFUSAL} or r_a.tainted
     assert len(r_a.receipt_sha256) == 64
 
 

@@ -23,6 +23,7 @@ from silentdrift.attestation import DSSEAttestation, compute_file_manifest
 from silentdrift.baseline import BaselineBundle, compute_schema_hash
 from silentdrift.csv_io import NULL_VALUES, strip_trailing_blank_lines, synthetic_header, validate_column_names
 from silentdrift.firewall import (
+    SWAP_YEARS,
     TIER_1_DETERMINISTIC,
     TIER_2_PROBABILISTIC,
     TIER_3_HARD_REFUSAL,
@@ -37,10 +38,12 @@ from silentdrift.firewall import (
     _detect_inline_headers_and_null_bursts,
     _detect_year_day_swap,
     _id_col_declared,
+    build_empty_batch_finding,
     build_float32_finding,
     build_key_wipe_finding,
     collect_float32_stats,
     extract_geo_components,
+    grade_year_day_swap,
     is_monthly_day1_cadence,
     is_nested_or_binary_dtype,
     is_period_boundary_cadence,
@@ -179,14 +182,47 @@ def _synthetic_header_line(
     return buf.getvalue()
 
 
-def _hold_back_trailing_blank_lines(slice_bytes: bytes) -> tuple[bytes, bytes]:
-    """Split off blank lines at the end of a mid-stream slice; they go back into the buffer.
+def _split_trailing_empty_lines(slice_bytes: bytes, separator: bytes) -> tuple[bytes, int]:
+    """Split a slice of whole lines into its records and the number of empty lines after them.
 
-    They are blank rows inside the data if more records follow, or trailing blank lines at
-    end of file if none do. Only the end-of-file pass can tell, so it decides.
+    Those lines are blank rows inside the data if more records follow, and padding if none do.
+    The reader only keeps their count until it knows, so any amount of padding fits in memory.
     """
-    kept = strip_trailing_blank_lines(slice_bytes)
-    return kept, slice_bytes[len(kept) :]
+    if not slice_bytes.strip(b" \t\r\n" + separator):
+        kept = b""
+    else:
+        kept = strip_trailing_blank_lines(slice_bytes, separator)
+    return kept, slice_bytes.count(b"\n", len(kept))
+
+
+def _blank_frames(columns: pl.DataFrame, rows: int) -> Iterator[pl.DataFrame]:
+    """Yield ``rows`` all-NULL rows with the given columns, in bounded frames."""
+    while rows > 0:
+        take = min(rows, 100_000)
+        yield columns.clear(take)
+        rows -= take
+
+
+def _first_record_end(buf: bytes) -> int:
+    """Index of the line break that ends the first record (quotes balanced), or -1."""
+    start = 0
+    quotes = 0
+    while (nl := buf.find(b"\n", start)) != -1:
+        quotes += buf.count(b'"', start, nl)
+        if quotes % 2 == 0:
+            return nl
+        start = nl + 1
+    return -1
+
+
+def _check_multiline_header(header: str, delimiter: str) -> None:
+    """Refuse a header that only looks closed because a stray quote paired with one in the data."""
+    if "\n" not in header.rstrip("\r\n"):
+        return
+    try:
+        list(csv.reader(io.StringIO(header, newline=""), delimiter=delimiter, strict=True))
+    except csv.Error as exc:
+        raise ValueError(f"Malformed CSV: unclosed quote in CSV header row ({exc}).") from exc
 
 
 def _parse_csv_bytes_to_df(
@@ -243,7 +279,14 @@ def _iter_csv_utf16_chunks(
         if comment_prefix and cleaned.lstrip().startswith(comment_prefix):
             continue
         if has_header:
-            header_line = cleaned.rstrip("\r\n") + "\n"
+            header = cleaned
+            while header.count('"') % 2 != 0:
+                nxt = next(text_fh, None)
+                if nxt is None or len(header) * 2 > budget_bytes:
+                    raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
+                header += nxt
+            header_line = header.rstrip("\r\n") + "\n"
+            _check_multiline_header(header_line, delimiter)
         else:
             # A quoted field may span lines: take the whole first record before sizing the header.
             record = cleaned
@@ -264,10 +307,14 @@ def _iter_csv_utf16_chunks(
 
     if header_line is None:
         return
-    if has_header and header_line.count('"') % 2 != 0:
-        raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
 
     header_bytes = header_line.encode("utf-8")
+    columns = _parse_csv_bytes_to_df(
+        header_bytes, b"", delimiter=delimiter, encoding="utf8", comment_prefix=comment_prefix
+    )
+    filler = " \t\r\n" + delimiter
+    empty_lines = 0  # read since the last record; blank rows if another record follows
+    yielded = False
     buf_lines: list[str] = []
     buf_bytes = 0
     quote_parity = 0
@@ -278,7 +325,8 @@ def _iter_csv_utf16_chunks(
 
     for line in text_fh:
         if quote_parity == 0 and not buf_lines:
-            if not line.strip():
+            if not line.strip(filler):
+                empty_lines += 1 if yielded or line.strip() else 0
                 continue
             if comment_prefix and line.lstrip().startswith(comment_prefix):
                 continue
@@ -286,10 +334,13 @@ def _iter_csv_utf16_chunks(
         buf_lines.append(line)
         buf_bytes += len(line) * 2
         if quote_parity == 0 and buf_bytes >= chunk_target:
-            carry: list[str] = []
-            while buf_lines and not buf_lines[-1].strip():
-                carry.insert(0, buf_lines.pop())
+            tail_empty = 0
+            while buf_lines and not buf_lines[-1].strip(filler):
+                buf_lines.pop()
+                tail_empty += 1
             if buf_lines:
+                yield from _blank_frames(columns, empty_lines)
+                empty_lines = 0
                 body_bytes = "".join(buf_lines).encode("utf-8")
                 df = _parse_csv_bytes_to_df(
                     header_bytes,
@@ -299,9 +350,11 @@ def _iter_csv_utf16_chunks(
                     comment_prefix=comment_prefix,
                 )
                 if len(df) > 0:
+                    yielded = True
                     yield df
-            buf_lines = carry
-            buf_bytes = sum(len(x) * 2 for x in carry)
+            empty_lines += tail_empty
+            buf_lines = []
+            buf_bytes = 0
         elif buf_bytes > eff_cell_limit:
             if quote_parity == 1 and len(buf_lines) >= 2:
                 raise OversizedQuotedCellError(
@@ -324,8 +377,9 @@ def _iter_csv_utf16_chunks(
     if quote_parity != 0:
         raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
     if buf_lines:
-        body_bytes = strip_trailing_blank_lines("".join(buf_lines).encode("utf-8"))
-        if body_bytes.strip():
+        body_bytes, _ = _split_trailing_empty_lines("".join(buf_lines).encode("utf-8"), delimiter.encode("utf-8"))
+        if body_bytes:
+            yield from _blank_frames(columns, empty_lines)
             df = _parse_csv_bytes_to_df(
                 header_bytes,
                 body_bytes,
@@ -334,7 +388,10 @@ def _iter_csv_utf16_chunks(
                 comment_prefix=comment_prefix,
             )
             if len(df) > 0:
+                yielded = True
                 yield df
+    if not yielded:
+        yield columns
 
 
 def _find_safe_csv_split(buf: bytes) -> int:
@@ -366,7 +423,11 @@ def _iter_csv_byte_chunks(
     has_header: bool = True,
     column_names: Sequence[str] | None = None,
 ) -> Iterator[pl.DataFrame]:
-    """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead and fail-fast quote guards."""
+    """Stream arbitrary-size CSVs in bounded byte slices with O(1) RSS overhead and fail-fast quote guards.
+
+    A file with a header and no records yields one frame with its columns and no rows. A file with
+    neither yields nothing.
+    """
     validate_column_names(column_names, has_header)
     budget_bytes = int(max(max_memory_mb, 1) * 1024 * 1024 * ARROW_EXPANSION_SAFETY_FACTOR)
     cell_limit = (
@@ -396,6 +457,10 @@ def _iter_csv_byte_chunks(
 
         buf = b""
         header_norm: bytes | None = None
+        columns: pl.DataFrame | None = None
+        separator = delimiter.encode(encoding, errors="replace")
+        empty_lines = 0  # read since the last record; blank rows if another record follows
+        yielded = False
         first_read = True
         cr_only_mode = False
         eof_reached = False
@@ -411,7 +476,8 @@ def _iter_csv_byte_chunks(
                         raw = raw[3:]
                     first_cr = raw.find(b"\r")
                     first_nl = raw.find(b"\n")
-                    if first_cr != -1 and (first_nl == -1 or first_nl != first_cr + 1):
+                    # A line feed before the first CR (inside a quoted name) means LF or CRLF lines.
+                    if first_cr != -1 and (first_nl == -1 or first_nl > first_cr + 1):
                         cr_only_mode = True
                 if cr_only_mode:
                     raw = raw.replace(b"\r", b"\n")
@@ -422,7 +488,7 @@ def _iter_csv_byte_chunks(
                 if nl_idx == -1:
                     if not eof_reached:
                         if buf.count(b'"') % 2 == 1 and len(buf) > budget_bytes:
-                            raise ValueError("Malformed CSV: unclosed quote in header line.")
+                            raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
                         if len(buf) > budget_bytes * 2:
                             raise MemoryBudgetExceededError(
                                 f"CSV header exceeds safe streaming chunk budget ({budget_bytes * 2:,d} bytes)."
@@ -470,19 +536,35 @@ def _iter_csv_byte_chunks(
                     buf = cand + b"\n" + buf
                     break
                 if cand.count(b'"') % 2 != 0:
-                    raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
+                    # A quoted column name may contain line breaks: take the whole record.
+                    whole = cand + b"\n" + buf if nl_idx != -1 else cand
+                    end = _first_record_end(whole)
+                    if end == -1 and eof_reached and whole.count(b'"') % 2 == 0:
+                        end = len(whole)
+                    if end == -1:
+                        if eof_reached or len(whole) > budget_bytes:
+                            raise ValueError("Malformed CSV: unclosed quote in CSV header row.")
+                        buf = whole  # wait for the rest of the header
+                        break
+                    cand, buf = whole[:end], whole[end + 1 :]
+                    codec = "utf-8" if enc_norm in ("utf8", "utf-8", "utf8-lossy", "utf-8-sig") else encoding
+                    _check_multiline_header(cand.decode(codec, errors="replace"), delimiter)
                 header_norm = cand.rstrip(b"\r") + b"\n"
-                if eof_reached and not buf.strip():
-                    return
 
             if header_norm is None:
                 continue
 
+            if columns is None:
+                columns = _parse_csv_bytes_to_df(
+                    header_norm, b"", delimiter=delimiter, encoding=encoding, comment_prefix=comment_prefix
+                )
+
             if eof_reached:
-                buf = strip_trailing_blank_lines(buf)
-                if buf.strip():
+                buf, _ = _split_trailing_empty_lines(buf, separator)
+                if buf:
                     if buf.count(b'"') % 2 == 1:
                         raise ValueError("Malformed CSV: unclosed quote detected at end of CSV stream.")
+                    yield from _blank_frames(columns, empty_lines)
                     df = _parse_csv_bytes_to_df(
                         header_norm,
                         buf,
@@ -491,7 +573,10 @@ def _iter_csv_byte_chunks(
                         comment_prefix=comment_prefix,
                     )
                     if len(df) > 0:
+                        yielded = True
                         yield df
+                if not yielded:
+                    yield columns
                 break
 
             split_pos = _find_safe_csv_split(buf)
@@ -520,9 +605,11 @@ def _iter_csv_byte_chunks(
                     )
                 continue
 
-            slice_bytes, held_back = _hold_back_trailing_blank_lines(buf[:split_pos])
-            buf = held_back + buf[split_pos:]
-            if slice_bytes.strip():
+            slice_bytes, tail_empty = _split_trailing_empty_lines(buf[:split_pos], separator)
+            buf = buf[split_pos:]
+            if slice_bytes:
+                yield from _blank_frames(columns, empty_lines)
+                empty_lines = 0
                 df = _parse_csv_bytes_to_df(
                     header_norm,
                     slice_bytes,
@@ -531,7 +618,9 @@ def _iter_csv_byte_chunks(
                     comment_prefix=comment_prefix,
                 )
                 if len(df) > 0:
+                    yielded = True
                     yield df
+            empty_lines += tail_empty
 
 
 def _iter_file_batches(
@@ -848,6 +937,7 @@ def audit_files_streaming(
     csv_header_inferred = has_header and any(
         not str(p).lower().split("?")[0].endswith(".parquet") for p in resolved_paths
     )
+    has_csv = any(not str(p).lower().split("?")[0].endswith(".parquet") for p in resolved_paths)
     key_evidence = KeyEvidence()
     f32_n_valid = 0
     f32_micro_noisy = 0
@@ -1071,7 +1161,8 @@ def audit_files_streaming(
 
                         if localized_year_day_finding is None:
                             b_yd = _detect_year_day_swap(batch_df, resolved_cols.date_col)
-                            if b_yd.triggered:
+                            # A batch sees only part of the years: only a certain swap counts here.
+                            if b_yd.severity == "CRITICAL":
                                 localized_year_day_finding = b_yd
 
             # Full-stream bounded Geo-entropy accumulators
@@ -1194,6 +1285,8 @@ def audit_files_streaming(
         ),
         affected_rows=inline_affected,
     )
+    if total_rows == 0 and has_csv:
+        inline_finding = build_empty_batch_finding(has_columns=bool(header_columns))
 
     pk_finding = build_key_wipe_finding(
         key_evidence,
@@ -1314,17 +1407,42 @@ def audit_files_streaming(
             )
         )
 
+        yd_severity = "PASS"
+        if global_trig:
+            yd_severity = grade_year_day_swap(
+                max(year_day_counts),
+                sum(int(a[1:].sum()) for y, a in year_day_counts.items() if SWAP_YEARS[0] <= y <= SWAP_YEARS[1]),
+                valid_ts_total,
+            )
+            global_trig = yd_severity != "PASS"
+        if subpop_trig and not global_trig:
+            yd_severity = grade_year_day_swap(
+                max(collapsed_yr_keys),
+                sum(
+                    int(year_day_counts[y][1:].sum())
+                    for y in collapsed_yr_keys
+                    if SWAP_YEARS[0] <= y <= SWAP_YEARS[1]
+                ),
+                collapsed_rows,
+            )
+            subpop_trig = yd_severity != "PASS"
+            if subpop_trig:
+                # The table's other dates are ordinary, so it is not a fixed-day series: refuse.
+                yd_severity = "CRITICAL"
         yd_trig = global_trig or subpop_trig
+        yd_label = (
+            "swap detected" if yd_severity == "CRITICAL" else "swap possible, or a series dated on a fixed day,"
+        )
         if global_trig:
             yd_summary = (
-                f"Year/Day swap detected on '{resolved_final.date_col}': {n_years} distinct years "
+                f"Year/Day {yd_label} on '{resolved_final.date_col}': {n_years} distinct years "
                 f"while {top2_day_share * 100:.1f}% of rows collapse onto <=2 day-of-month values."
             )
             yd_metric = round(top2_day_share, 4)
             yd_affected = valid_ts_total
         elif subpop_trig:
             yd_summary = (
-                f"Localized Year/Day swap detected on '{resolved_final.date_col}': {collapsed_years} distinct years "
+                f"Localized Year/Day {yd_label} on '{resolved_final.date_col}': {collapsed_years} distinct years "
                 f"({collapsed_rows:,d} rows) each collapse >=90% onto <=2 day-of-month values."
             )
             yd_metric = round(collapsed_rows / float(max(valid_ts_total, 1)), 5)
@@ -1339,7 +1457,7 @@ def audit_files_streaming(
         year_day_finding = DetectorFinding(
             detector="year_day_swap",
             category="STRUCTURAL_HARD",
-            severity="CRITICAL" if yd_trig else "PASS",
+            severity=yd_severity,
             triggered=yd_trig,
             metric_value=yd_metric,
             threshold=0.90,
